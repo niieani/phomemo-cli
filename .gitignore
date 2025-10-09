@@ -4,3 +4,4 @@ phomemo-tools/
 DerivedData/
 *.xcworkspace
 tmp/
+.DS_Store

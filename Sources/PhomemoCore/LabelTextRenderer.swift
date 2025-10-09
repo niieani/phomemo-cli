@@ -129,7 +129,7 @@ public struct LabelTextRenderer {
             throw Error.contextCreationFailed
         }
 
-        return image
+        return trimWhitespace(from: image)
     }
 
     // MARK: - Helpers
@@ -159,5 +159,106 @@ public struct LabelTextRenderer {
         var result = text.replacingOccurrences(of: "\r\n", with: "\n")
         result = result.replacingOccurrences(of: "\r", with: "\n")
         return result
+    }
+
+    private func trimWhitespace(from image: CGImage) -> CGImage {
+        guard
+            let provider = image.dataProvider,
+            let data = provider.data,
+            let buffer = CFDataGetBytePtr(data)
+        else {
+            return image
+        }
+
+        let width = image.width
+        let height = image.height
+        let bytesPerRow = image.bytesPerRow
+        let bytesPerPixel = max(1, image.bitsPerPixel / 8)
+
+        var minX = width
+        var maxX = -1
+        var minY = height
+        var maxY = -1
+
+        for y in 0..<height {
+            let rowOffset = y * bytesPerRow
+            for x in 0..<width {
+                let offset = rowOffset + x * bytesPerPixel
+                let red = buffer[offset]
+                let green = bytesPerPixel > 1 ? buffer[offset + 1] : red
+                let blue = bytesPerPixel > 2 ? buffer[offset + 2] : red
+                let alpha: UInt8 = bytesPerPixel > 3 ? buffer[offset + 3] : 255
+
+                if alpha == 0 {
+                    continue
+                }
+
+                if red == 255 && green == 255 && blue == 255 {
+                    continue
+                }
+
+                if x < minX {
+                    minX = x
+                }
+                if x > maxX {
+                    maxX = x
+                }
+                if y < minY {
+                    minY = y
+                }
+                if y > maxY {
+                    maxY = y
+                }
+            }
+        }
+
+        if maxX < minX || maxY < minY {
+            return image
+        }
+
+        let cropWidth = maxX - minX + 1
+        let cropHeight = maxY - minY + 1
+        let croppedBytesPerRow = cropWidth * bytesPerPixel
+
+        var croppedData = Data(count: croppedBytesPerRow * cropHeight)
+        croppedData.withUnsafeMutableBytes { destBuffer in
+            guard let destBase = destBuffer.baseAddress?.assumingMemoryBound(to: UInt8.self) else {
+                return
+            }
+
+            for row in 0..<cropHeight {
+                let sourceY = minY + row
+                let sourceOffset = sourceY * bytesPerRow + minX * bytesPerPixel
+                let destinationOffset = row * croppedBytesPerRow
+                let destination = destBase.advanced(by: destinationOffset)
+                let source = buffer.advanced(by: sourceOffset)
+                destination.update(from: source, count: croppedBytesPerRow)
+            }
+        }
+
+        guard let provider = CGDataProvider(data: croppedData as NSData) else {
+            return image
+        }
+
+        let colorSpace = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+        guard
+            let cropped = CGImage(
+                width: cropWidth,
+                height: cropHeight,
+                bitsPerComponent: image.bitsPerComponent,
+                bitsPerPixel: image.bitsPerPixel,
+                bytesPerRow: croppedBytesPerRow,
+                space: colorSpace,
+                bitmapInfo: image.bitmapInfo,
+                provider: provider,
+                decode: nil,
+                shouldInterpolate: false,
+                intent: .defaultIntent
+            )
+        else {
+            return image
+        }
+
+        return cropped
     }
 }

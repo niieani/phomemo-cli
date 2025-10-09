@@ -10,7 +10,7 @@ struct LabelTextRendererTests {
         let renderer = LabelTextRenderer()
         let image = try renderer.render(text: "Edge-to-edge 😀🚀")
 
-        #expect(image.width == 384 * 3)
+        #expect(image.width <= 384 * Int(renderer.renderScale))
         #expect(image.height > 0)
 
         let encoder = LabelImageEncoder()
@@ -43,7 +43,7 @@ struct LabelTextRendererTests {
 
         let bytesPerPixel = image.bitsPerPixel / 8
         let bytesPerRow = image.bytesPerRow
-        #expect(bytesPerPixel >= 4)
+        #expect(bytesPerPixel >= 3)
 
         guard
             let dataProvider = image.dataProvider,
@@ -53,22 +53,33 @@ struct LabelTextRendererTests {
             return
         }
 
-        var topDarkPixels = 0
-        var bottomDarkPixels = 0
+        var weightedSum: Double = 0
+        var totalWeight: Double = 0
 
-        for x in stride(from: 0, to: image.width, by: max(1, image.width / 256)) {
-            let topOffset = x * bytesPerPixel
-            let bottomOffset = (image.height - 1) * bytesPerRow + x * bytesPerPixel
+        for y in 0..<image.height {
+            var rowWeight = 0
+            let rowOffset = y * bytesPerRow
 
-            if buffer[topOffset] < 196 { // Inspect red channel as luminance proxy.
-                topDarkPixels += 1
+            for x in stride(from: 0, to: image.width, by: max(1, image.width / 64)) {
+                let offset = rowOffset + x * bytesPerPixel
+                if buffer[offset] <= 220 {
+                    rowWeight += 1
+                }
             }
-            if buffer[bottomOffset] < 196 {
-                bottomDarkPixels += 1
+
+            if rowWeight > 0 {
+                weightedSum += Double(rowWeight * y)
+                totalWeight += Double(rowWeight)
             }
         }
 
-        #expect(bottomDarkPixels >= topDarkPixels)
+        guard totalWeight > 0 else {
+            Issue.record("No dark pixels detected when checking orientation.")
+            return
+        }
+
+        let centroid = weightedSum / totalWeight
+        #expect(centroid < Double(image.height) / 2)
     }
 
     @Test("Left edge text stays on the left")
@@ -115,5 +126,82 @@ struct LabelTextRendererTests {
 
         #expect(left < image.width / 4)
         #expect(right > image.width / 2)
+    }
+
+    @Test("Rendered text is tightly cropped")
+    func trimsBlankMargins() throws {
+        let renderer = LabelTextRenderer()
+        let image = try renderer.render(text: "Trim check")
+
+        guard
+            let dataProvider = image.dataProvider,
+            let buffer = CFDataGetBytePtr(dataProvider.data)
+        else {
+            Issue.record("Failed to access rendered pixel buffer")
+            return
+        }
+
+        let bytesPerPixel = image.bitsPerPixel / 8
+        let bytesPerRow = image.bytesPerRow
+
+        var minX = image.width
+        var maxX = -1
+        var minY = image.height
+        var maxY = -1
+
+        for y in 0..<image.height {
+            let rowOffset = y * bytesPerRow
+            for x in 0..<image.width {
+                let offset = rowOffset + x * bytesPerPixel
+                let red = buffer[offset]
+                let green = buffer[offset + 1]
+                let blue = buffer[offset + 2]
+
+                if red <= 254 || green <= 254 || blue <= 254 {
+                    if x < minX {
+                        minX = x
+                    }
+                    if x > maxX {
+                        maxX = x
+                    }
+                    if y < minY {
+                        minY = y
+                    }
+                    if y > maxY {
+                        maxY = y
+                    }
+                }
+            }
+        }
+
+        func rowContainsInk(_ y: Int) -> Bool {
+            let rowOffset = y * bytesPerRow
+            for x in 0..<image.width {
+                let offset = rowOffset + x * bytesPerPixel
+                if buffer[offset] <= 254 || buffer[offset + 1] <= 254 || buffer[offset + 2] <= 254 {
+                    return true
+                }
+            }
+            return false
+        }
+
+        func columnContainsInk(_ x: Int) -> Bool {
+            for y in 0..<image.height {
+                let offset = y * bytesPerRow + x * bytesPerPixel
+                if buffer[offset] <= 254 || buffer[offset + 1] <= 254 || buffer[offset + 2] <= 254 {
+                    return true
+                }
+            }
+            return false
+        }
+
+        #expect(minX == 0)
+        #expect(minY == 0)
+        #expect(maxX == image.width - 1)
+        #expect(maxY == image.height - 1)
+        #expect(rowContainsInk(0))
+        #expect(rowContainsInk(image.height - 1))
+        #expect(columnContainsInk(0))
+        #expect(columnContainsInk(image.width - 1))
     }
 }

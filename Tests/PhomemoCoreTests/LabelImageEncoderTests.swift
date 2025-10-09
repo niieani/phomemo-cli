@@ -77,19 +77,21 @@ struct LabelImageEncoderTests {
         #expect(zoomPayload.data.count > defaultPayload.data.count)
     }
 
-    @Test("Text rendering keeps left-edge ink at the start of raster bytes")
+    @Test("CLI text encoding keeps ink near the left edge")
     func textEncodingMaintainsLeftEdge() throws {
         let renderer = LabelTextRenderer()
-        let image = try renderer.render(text: "LEFT EDGE")
+        let rendered = try renderer.render(text: "LEFT EDGE")
+        let printerReady = try makePrinterReady(rendered)
 
         let encoder = LabelImageEncoder()
-        let payload = try encoder.encodePayload(image: image, autoRotate: false)
+        let payload = try encoder.encodePayload(image: printerReady, autoRotate: false)
 
         let bytes = [UInt8](payload.data)
         let bytesPerLine = payload.pixelWidth / 8
 
         var offset = 0
         var firstInkByteIndex: Int?
+        var lastInkByteIndex: Int?
 
         while offset + 7 < bytes.count {
             if bytes[offset] == 0x1d,
@@ -110,13 +112,20 @@ struct LabelImageEncoderTests {
                     let lineSlice = bytes[lineStart..<lineEnd]
 
                     if let index = lineSlice.firstIndex(where: { $0 != 0 }) {
-                        firstInkByteIndex = index - lineSlice.startIndex
-                        break
+                        let position = index - lineSlice.startIndex
+                        if firstInkByteIndex == nil || position < firstInkByteIndex! {
+                            firstInkByteIndex = position
+                        }
                     }
-                }
 
-                if let firstInkByteIndex {
-                    break
+                    if let index = lineSlice.lastIndex(where: { $0 != 0 }) {
+                        let position = index - lineSlice.startIndex
+                        if let current = lastInkByteIndex {
+                            lastInkByteIndex = max(current, position)
+                        } else {
+                            lastInkByteIndex = position
+                        }
+                    }
                 }
 
                 offset = blockDataEnd
@@ -125,12 +134,16 @@ struct LabelImageEncoderTests {
             }
         }
 
-        guard let inkIndex = firstInkByteIndex else {
+        guard let leftIndex = firstInkByteIndex else {
             Issue.record("No ink detected in encoded payload.")
             return
         }
 
-        #expect(inkIndex < bytesPerLine / 2)
+        #expect(leftIndex < max(1, bytesPerLine / 6))
+
+        if let rightIndex = lastInkByteIndex {
+            #expect(rightIndex > bytesPerLine / 3)
+        }
     }
 }
 
@@ -178,4 +191,61 @@ private func makeTemporaryLine(width: Int, height: Int) throws -> URL {
     }
 
     return tempURL
+}
+
+private func makePrinterReady(_ image: CGImage) throws -> CGImage {
+    try rotate180(mirrorHorizontally(image))
+}
+
+private func mirrorHorizontally(_ image: CGImage) throws -> CGImage {
+    guard let context = makeContext(matching: image) else {
+        throw NSError(domain: "LabelImageEncoderTests", code: 10, userInfo: [NSLocalizedDescriptionKey: "Unable to create horizontal mirror context"])
+    }
+
+    context.translateBy(x: CGFloat(image.width), y: 0)
+    context.scaleBy(x: -1, y: 1)
+    context.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(image.width), height: CGFloat(image.height)))
+
+    guard let mirrored = context.makeImage() else {
+        throw NSError(domain: "LabelImageEncoderTests", code: 11, userInfo: [NSLocalizedDescriptionKey: "Failed to mirror image"])
+    }
+
+    return mirrored
+}
+
+private func rotate180(_ image: CGImage) throws -> CGImage {
+    guard let context = makeContext(matching: image) else {
+        throw NSError(domain: "LabelImageEncoderTests", code: 12, userInfo: [NSLocalizedDescriptionKey: "Unable to create rotation context"])
+    }
+
+    context.translateBy(x: CGFloat(image.width), y: CGFloat(image.height))
+    context.rotate(by: .pi)
+    context.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(image.width), height: CGFloat(image.height)))
+
+    guard let rotated = context.makeImage() else {
+        throw NSError(domain: "LabelImageEncoderTests", code: 13, userInfo: [NSLocalizedDescriptionKey: "Failed to rotate image"])
+    }
+
+    return rotated
+}
+
+private func makeContext(matching image: CGImage) -> CGContext? {
+    let colorSpace = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+    let bitmapInfo: UInt32
+
+    if image.bitmapInfo.contains(.alphaInfoMask) {
+        bitmapInfo = image.bitmapInfo.rawValue
+    } else {
+        bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+    }
+
+    return CGContext(
+        data: nil,
+        width: image.width,
+        height: image.height,
+        bitsPerComponent: image.bitsPerComponent,
+        bytesPerRow: 0,
+        space: colorSpace,
+        bitmapInfo: bitmapInfo
+    )
 }
