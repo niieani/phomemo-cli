@@ -1,0 +1,56 @@
+name: CI and Release
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  build-test-release:
+    runs-on: macos-14
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Swift toolchain
+        run: swift --version
+
+      - name: Run tests
+        run: swift test
+
+      - name: Build release binary
+        run: swift build -c release
+
+      - name: Package artifacts
+        run: |
+          mkdir -p dist
+          cp .build/release/phomemo-printer dist/phomemo-printer
+          cd dist
+          tar -czf phomemo-printer-macos.tar.gz phomemo-printer
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: phomemo-printer-macos
+          path: |
+            dist/phomemo-printer
+            dist/phomemo-printer-macos.tar.gz
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: main-${{ github.sha }}
+          name: Main build ${{ github.sha }}
+          generate_release_notes: true
+          files: |
+            dist/phomemo-printer
+            dist/phomemo-printer-macos.tar.gz
+          draft: false
+          prerelease: false
+          overwrite: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
