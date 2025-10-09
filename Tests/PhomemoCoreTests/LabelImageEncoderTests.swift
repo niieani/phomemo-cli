@@ -76,6 +76,62 @@ struct LabelImageEncoderTests {
         #expect(zoomPayload.originalPixelHeight == 12)
         #expect(zoomPayload.data.count > defaultPayload.data.count)
     }
+
+    @Test("Text rendering keeps left-edge ink at the start of raster bytes")
+    func textEncodingMaintainsLeftEdge() throws {
+        let renderer = LabelTextRenderer()
+        let image = try renderer.render(text: "LEFT EDGE")
+
+        let encoder = LabelImageEncoder()
+        let payload = try encoder.encodePayload(image: image, autoRotate: false)
+
+        let bytes = [UInt8](payload.data)
+        let bytesPerLine = payload.pixelWidth / 8
+
+        var offset = 0
+        var firstInkByteIndex: Int?
+
+        while offset + 7 < bytes.count {
+            if bytes[offset] == 0x1d,
+               bytes[offset + 1] == 0x76,
+               bytes[offset + 2] == 0x30,
+               bytes[offset + 3] == 0x00 {
+                let xL = Int(bytes[offset + 4])
+                let xH = Int(bytes[offset + 5])
+                let blockBytesPerLine = xL | (xH << 8)
+                let lineCountEncoded = Int(bytes[offset + 6]) | (Int(bytes[offset + 7]) << 8)
+                let lineCount = lineCountEncoded + 1
+                let blockDataStart = offset + 8
+                let blockDataEnd = blockDataStart + blockBytesPerLine * lineCount
+
+                for line in 0..<lineCount {
+                    let lineStart = blockDataStart + line * blockBytesPerLine
+                    let lineEnd = lineStart + blockBytesPerLine
+                    let lineSlice = bytes[lineStart..<lineEnd]
+
+                    if let index = lineSlice.firstIndex(where: { $0 != 0 }) {
+                        firstInkByteIndex = index - lineSlice.startIndex
+                        break
+                    }
+                }
+
+                if let firstInkByteIndex {
+                    break
+                }
+
+                offset = blockDataEnd
+            } else {
+                offset += 1
+            }
+        }
+
+        guard let inkIndex = firstInkByteIndex else {
+            Issue.record("No ink detected in encoded payload.")
+            return
+        }
+
+        #expect(inkIndex < bytesPerLine / 2)
+    }
 }
 
 private func makeTemporaryLine(width: Int, height: Int) throws -> URL {

@@ -119,9 +119,10 @@ struct PhomemoPrinterCLI: ParsableCommand {
             return try encoder.encodePayload(imageAt: url)
         case let .text(text):
             let renderer = LabelTextRenderer(targetWidth: encoder.targetWidth)
-            let image: CGImage
             do {
-                image = try renderer.render(text: text)
+                let rendered = try renderer.render(text: text)
+                let flipped = try flipForPrinter(rendered)
+                return try encoder.encodePayload(image: flipped, autoRotate: false)
             } catch let error as LabelTextRenderer.Error {
                 switch error {
                 case .emptyText:
@@ -132,7 +133,6 @@ struct PhomemoPrinterCLI: ParsableCommand {
             } catch {
                 throw ValidationError("Failed to render text: \(error.localizedDescription)")
             }
-            return try encoder.encodePayload(image: image, autoRotate: false)
         }
     }
 
@@ -321,6 +321,43 @@ private extension Array {
     var onlyElement: Element? {
         count == 1 ? first : nil
     }
+}
+
+private func flipForPrinter(_ image: CGImage) throws -> CGImage {
+    let width = image.width
+    let height = image.height
+    let colorSpace = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+
+    let bitmapInfo: UInt32
+    if image.bitmapInfo.contains(.alphaInfoMask) {
+        bitmapInfo = image.bitmapInfo.rawValue
+    } else {
+        bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+    }
+
+    guard
+        let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: image.bitsPerComponent,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        )
+    else {
+        throw ValidationError("Unable to prepare mirrored context for rendered text.")
+    }
+
+    let transform = CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: CGFloat(width), ty: 0)
+    context.concatenate(transform)
+    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+    guard let flipped = context.makeImage() else {
+        throw ValidationError("Failed to mirror rendered text image.")
+    }
+
+    return flipped
 }
 
 private enum InputContent {
