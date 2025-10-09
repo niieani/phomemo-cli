@@ -13,3 +13,4 @@
 - Troubleshooting notes:
   - Root cause of the original failure was requesting channel 1 blindly with no Objective-C delegate; Sonoma rejected the RFCOMM open and returned `0xE00002BC`. We now run an SDP query, try every advertised channel (plus 1…30), and pass a delegate proxy so `openRFCOMMChannelSync` completes.
   - Even though the CLI now streams 18 KB to the printer without errors, the device stays silent. We need to capture a known-good RFCOMM session (e.g. from the Linux driver) to compare framing and determine whether an init or wake command is missing before the raster payload.
+- Discovered that our `Tests/PhomemoCoreTests/Fixtures/example-image.bin` fixture was generated from the Swift encoder itself, not the Python reference implementation, so the unit test only validates repeatability. Need to regenerate a canonical fixture via `phomemo-tools` to verify we match the original driver bit-for-bit before chasing protocol-level issues.

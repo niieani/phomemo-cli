@@ -34,6 +34,8 @@ Deliverables
   - Discover paired devices, filter by name/MAC.
   - Open `IOBluetoothRFCOMMChannel` to the printer.
   - Stream encoded data with pacing, read status responses.
+- Regenerate the reference ESC/POS payload with `phomemo-tools` and reconcile any diffs with the Swift encoder; update fixtures/tests accordingly.
+- Extend the transport so we can capture and log printer status frames before closing the channel (linger/read path similar to the Linux backend).
 - CLI flags for selecting device by MAC or friendly name, with auto-discovery when only one printer exists.
 - Error handling (e.g., permission prompts, link loss) surfaced with actionable messages.
 - Manual smoke test logged in repo (describe command + outcome).
