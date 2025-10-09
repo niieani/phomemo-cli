@@ -30,6 +30,9 @@ struct PhomemoPrinterCLI: ParsableCommand {
     @Flag(name: .long, help: "Send the encoded data to the selected Bluetooth printer.")
     var send = false
 
+    @Flag(name: .long, help: "Scale smaller images up to the printer width.")
+    var zoomToFit = false
+
     func run() throws {
         let transport = BluetoothTransport()
         let filter = BluetoothTransport.DiscoveryFilter(
@@ -47,7 +50,7 @@ struct PhomemoPrinterCLI: ParsableCommand {
         }
 
         let inputURL = URL(fileURLWithPath: inputPath)
-        let encoder = LabelImageEncoder()
+        let encoder = LabelImageEncoder(zoomToFit: zoomToFit)
         let payload = try encoder.encodePayload(imageAt: inputURL)
         let data = payload.data
 

@@ -1,5 +1,8 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import Testing
+import UniformTypeIdentifiers
 
 @testable import PhomemoCore
 
@@ -48,7 +51,72 @@ struct LabelImageEncoderTests {
         let payload = try encoder.encodePayload(imageAt: imageURL)
         let expected = try Data(contentsOf: expectedURL)
 
+        #expect(payload.pixelWidth == 384)
         #expect(payload.pixelHeight == 1)
         #expect(payload.data == expected)
     }
+
+    @Test("Zoom-to-fit upsizes narrow sources")
+    func zoomToFitUpsizesNarrowImages() throws {
+        let imageURL = try makeTemporaryLine(width: 128, height: 4)
+        defer { try? FileManager.default.removeItem(at: imageURL) }
+
+        let defaultEncoder = LabelImageEncoder()
+        let zoomEncoder = LabelImageEncoder(zoomToFit: true)
+
+        let defaultPayload = try defaultEncoder.encodePayload(imageAt: imageURL)
+        let zoomPayload = try zoomEncoder.encodePayload(imageAt: imageURL)
+
+        #expect(defaultPayload.pixelWidth == 128)
+        #expect(defaultPayload.pixelHeight == 4)
+        #expect(zoomPayload.pixelWidth == 384)
+        #expect(zoomPayload.pixelHeight == 12)
+        #expect(zoomPayload.data.count > defaultPayload.data.count)
+    }
+}
+
+private func makeTemporaryLine(width: Int, height: Int) throws -> URL {
+    guard width > 0, height > 0 else {
+        throw NSError(domain: "LabelImageEncoderTests", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid dimensions"])
+    }
+
+    guard
+        let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        )
+    else {
+        throw NSError(domain: "LabelImageEncoderTests", code: 2, userInfo: [NSLocalizedDescriptionKey: "Failed to create CGContext"])
+    }
+
+    context.setFillColor(CGColor(gray: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
+    context.setFillColor(CGColor(gray: 0, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
+
+    guard let image = context.makeImage() else {
+        throw NSError(domain: "LabelImageEncoderTests", code: 3, userInfo: [NSLocalizedDescriptionKey: "Failed to create CGImage"])
+    }
+
+    let tempURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("line-\(width)x\(height)-\(UUID().uuidString).png")
+
+    guard
+        let destination = CGImageDestinationCreateWithURL(tempURL as CFURL, UTType.png.identifier as CFString, 1, nil)
+    else {
+        throw NSError(domain: "LabelImageEncoderTests", code: 4, userInfo: [NSLocalizedDescriptionKey: "Failed to create image destination"])
+    }
+
+    CGImageDestinationAddImage(destination, image, nil)
+
+    guard CGImageDestinationFinalize(destination) else {
+        throw NSError(domain: "LabelImageEncoderTests", code: 5, userInfo: [NSLocalizedDescriptionKey: "Failed to finalise image"])
+    }
+
+    return tempURL
 }

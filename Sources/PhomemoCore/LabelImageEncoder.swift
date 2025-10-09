@@ -12,20 +12,24 @@ public struct LabelImageEncoder {
     }
 
     public let targetWidth: Int
+    public let zoomToFit: Bool
     private let maxBlockLines = 256
 
-    public init(targetWidth: Int = 384) {
+    public init(targetWidth: Int = 384, zoomToFit: Bool = false) {
         precondition(targetWidth % 8 == 0, "Target width must be a multiple of 8")
         self.targetWidth = targetWidth
+        self.zoomToFit = zoomToFit
     }
 
     public struct Payload {
         public let data: Data
+        public let pixelWidth: Int
         public let pixelHeight: Int
         public let blockCount: Int
 
-        public init(data: Data, pixelHeight: Int, blockCount: Int) {
+        public init(data: Data, pixelWidth: Int, pixelHeight: Int, blockCount: Int) {
             self.data = data
+            self.pixelWidth = pixelWidth
             self.pixelHeight = pixelHeight
             self.blockCount = blockCount
         }
@@ -39,14 +43,16 @@ public struct LabelImageEncoder {
     /// Returns ESC/POS bytes along with useful metadata (height, block count).
     public func encodePayload(imageAt url: URL) throws -> Payload {
         let sourceImage = try loadImage(at: url)
-        let scaledImage = try scale(image: sourceImage, toWidth: targetWidth)
+        let portraitImage = try rotateToPortraitIfNeeded(image: sourceImage)
+        let scaledImage = try scale(image: portraitImage, toWidth: targetWidth)
         let grayscale = try grayscaleBytes(from: scaledImage)
+        let width = scaledImage.width
         let height = scaledImage.height
-        let dithered = floydSteinbergDither(grayscale, width: targetWidth, height: height)
-        let rasterBytes = packBits(from: dithered, width: targetWidth, height: height)
-        let data = assembleEscPosPayload(from: rasterBytes, width: targetWidth, height: height)
+        let dithered = floydSteinbergDither(grayscale, width: width, height: height)
+        let rasterBytes = packBits(from: dithered, width: width, height: height)
+        let data = assembleEscPosPayload(from: rasterBytes, width: width, height: height)
         let blocks = Int(ceil(Double(height) / Double(maxBlockLines)))
-        return Payload(data: data, pixelHeight: height, blockCount: blocks)
+        return Payload(data: data, pixelWidth: width, pixelHeight: height, blockCount: blocks)
     }
 
     // MARK: - Image Loading & Normalisation
@@ -82,13 +88,16 @@ public struct LabelImageEncoder {
         return normalised
     }
 
-    private func scale(image: CGImage, toWidth width: Int) throws -> CGImage {
-        let height = Int(round(Double(image.height) * Double(width) / Double(image.width)))
+    private func rotateToPortraitIfNeeded(image: CGImage) throws -> CGImage {
+        guard image.width > targetWidth, image.height <= targetWidth else {
+            return image
+        }
+
         guard
             let context = CGContext(
                 data: nil,
-                width: width,
-                height: height,
+                width: image.height,
+                height: image.width,
                 bitsPerComponent: 8,
                 bytesPerRow: 0,
                 space: CGColorSpaceCreateDeviceRGB(),
@@ -97,8 +106,52 @@ public struct LabelImageEncoder {
         else {
             throw Error.bitmapContextCreationFailed
         }
-        context.interpolationQuality = .high
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        context.translateBy(x: CGFloat(image.height) / 2, y: CGFloat(image.width) / 2)
+        context.rotate(by: -.pi / 2)
+        context.translateBy(x: -CGFloat(image.width) / 2, y: -CGFloat(image.height) / 2)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+
+        guard let rotated = context.makeImage() else {
+            throw Error.imageConversionFailed
+        }
+        return rotated
+    }
+
+    private func scale(image: CGImage, toWidth width: Int) throws -> CGImage {
+        let currentWidth = image.width
+        let shouldScaleDown = currentWidth > width
+        let shouldScaleUp = zoomToFit && currentWidth < width
+        let scaleFactor: Double
+
+        if shouldScaleDown || shouldScaleUp {
+            scaleFactor = Double(width) / Double(currentWidth)
+        } else {
+            scaleFactor = 1.0
+        }
+
+        let scaledWidth = max(1, Int(round(Double(currentWidth) * scaleFactor)))
+        let scaledHeight = max(1, Int(round(Double(image.height) * scaleFactor)))
+        let paddedWidth = max(8, ((scaledWidth + 7) / 8) * 8)
+
+        guard
+            let context = CGContext(
+                data: nil,
+                width: paddedWidth,
+                height: scaledHeight,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            )
+        else {
+            throw Error.bitmapContextCreationFailed
+        }
+
+        context.interpolationQuality = scaleFactor == 1 ? .none : .high
+        context.setFillColor(CGColor(gray: 1.0, alpha: 1.0))
+        context.fill(CGRect(x: 0, y: 0, width: paddedWidth, height: scaledHeight))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: scaledWidth, height: scaledHeight))
         guard let scaled = context.makeImage() else {
             throw Error.imageConversionFailed
         }
@@ -180,6 +233,8 @@ public struct LabelImageEncoder {
     }
 
     private func packBits(from pixels: [UInt8], width: Int, height: Int) -> [UInt8] {
+        precondition(width % 8 == 0, "Scaled width must be a multiple of 8")
+
         let bytesPerLine = width / 8
         var packed = [UInt8](repeating: 0, count: bytesPerLine * height)
 
@@ -209,7 +264,7 @@ public struct LabelImageEncoder {
         while currentLine < height {
             let linesInBlock = min(maxBlockLines, height - currentLine)
 
-            data.append(contentsOf: Self.blockPrefix)
+            data.append(contentsOf: Self.blockPrefix(bytesPerLine: bytesPerLine))
             let lineCount = UInt16(linesInBlock - 1).littleEndian
             withUnsafeBytes(of: lineCount) { data.append(contentsOf: $0) }
 
@@ -230,9 +285,11 @@ public struct LabelImageEncoder {
         0x1b, 0x40, 0x1b, 0x61, 0x01, 0x1f, 0x11, 0x02, 0x04
     ]
 
-    private static let blockPrefix: [UInt8] = [
-        0x1d, 0x76, 0x30, 0x00, 0x30, 0x00
-    ]
+    private static func blockPrefix(bytesPerLine: Int) -> [UInt8] {
+        let xL = UInt8(bytesPerLine & 0xff)
+        let xH = UInt8((bytesPerLine >> 8) & 0xff)
+        return [0x1d, 0x76, 0x30, 0x00, xL, xH]
+    }
 
     private static let footer: [UInt8] = [
         0x1b, 0x64, 0x02,
