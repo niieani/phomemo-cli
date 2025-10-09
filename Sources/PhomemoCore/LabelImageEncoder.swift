@@ -25,12 +25,20 @@ public struct LabelImageEncoder {
         public let data: Data
         public let pixelWidth: Int
         public let pixelHeight: Int
+        public let originalPixelHeight: Int
         public let blockCount: Int
 
-        public init(data: Data, pixelWidth: Int, pixelHeight: Int, blockCount: Int) {
+        public init(
+            data: Data,
+            pixelWidth: Int,
+            pixelHeight: Int,
+            originalPixelHeight: Int,
+            blockCount: Int
+        ) {
             self.data = data
             self.pixelWidth = pixelWidth
             self.pixelHeight = pixelHeight
+            self.originalPixelHeight = originalPixelHeight
             self.blockCount = blockCount
         }
     }
@@ -53,7 +61,13 @@ public struct LabelImageEncoder {
         let rasterBytes = packBits(from: padded.pixels, width: width, height: padded.height)
         let data = assembleEscPosPayload(from: rasterBytes, width: width, height: padded.height)
         let blocks = Int(ceil(Double(padded.height) / Double(maxBlockLines)))
-        return Payload(data: data, pixelWidth: width, pixelHeight: padded.height, blockCount: blocks)
+        return Payload(
+            data: data,
+            pixelWidth: width,
+            pixelHeight: padded.height,
+            originalPixelHeight: originalHeight,
+            blockCount: blocks
+        )
     }
 
     // MARK: - Image Loading & Normalisation

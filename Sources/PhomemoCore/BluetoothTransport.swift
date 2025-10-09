@@ -349,7 +349,7 @@ final class RFCOMMChannelDelegateProxy: NSObject, IOBluetoothRFCOMMChannelDelega
     func rfcommChannelData(
         _ rfcommChannel: IOBluetoothRFCOMMChannel!,
         data dataPointer: UnsafeMutableRawPointer!,
-        length dataLength: UInt16
+        length dataLength: Int
     ) {
         guard let dataPointer, dataLength > 0 else {
             return

@@ -33,6 +33,13 @@ struct PhomemoPrinterCLI: ParsableCommand {
     @Flag(name: .long, help: "Scale smaller images up to the printer width.")
     var zoomToFit = false
 
+    @Flag(
+        name: [.customLong("wait-for-status")],
+        inversion: .prefixedNo,
+        help: "Wait for printer status bytes after sending (recommended). Pass --no-wait-for-status to skip."
+    )
+    var waitForStatus = true
+
     func run() throws {
         let transport = BluetoothTransport()
         let filter = BluetoothTransport.DiscoveryFilter(
@@ -55,7 +62,13 @@ struct PhomemoPrinterCLI: ParsableCommand {
         let data = payload.data
 
         if send {
-            try send(payload: payload, using: transport, filter: filter)
+            let shouldWaitForStatus = waitForStatus || statusTimeout != nil
+            try send(
+                payload: payload,
+                using: transport,
+                filter: filter,
+                waitForStatus: shouldWaitForStatus
+            )
             if let outputPath = output {
                 try data.write(to: URL(fileURLWithPath: outputPath))
             }
@@ -89,7 +102,12 @@ struct PhomemoPrinterCLI: ParsableCommand {
         }
     }
 
-    private func send(payload: LabelImageEncoder.Payload, using transport: BluetoothTransport, filter: BluetoothTransport.DiscoveryFilter) throws {
+    private func send(
+        payload: LabelImageEncoder.Payload,
+        using transport: BluetoothTransport,
+        filter: BluetoothTransport.DiscoveryFilter,
+        waitForStatus: Bool
+    ) throws {
         func logToStderr(_ message: String) {
             guard let data = (message + "\n").data(using: .utf8) else { return }
             FileHandle.standardError.write(data)
@@ -112,39 +130,65 @@ struct PhomemoPrinterCLI: ParsableCommand {
 
         try connection.send(payload.data)
 
-        let adaptiveTimeout = computeStatusTimeout(for: payload, override: statusTimeout)
-        logToStderr(
-            String(
-                format: "Waiting up to %.1fs for status (height: %d px across %d block%@)",
-                adaptiveTimeout,
-                payload.pixelHeight,
-                payload.blockCount,
-                payload.blockCount == 1 ? "" : "s"
-            )
-        )
+        let heightDescriptor = "\(payload.pixelHeight) px transmitted (source \(payload.originalPixelHeight) px)"
+        let minimumHold: TimeInterval = 2.0
+        var waitElapsed: TimeInterval = 0
 
-        let waitStart = Date()
-        if let statusData = connection.waitForStatusBytes(timeout: adaptiveTimeout) {
-            let hex = statusData.map { String(format: "%02X", $0) }.joined(separator: " ")
-            let elapsed = Date().timeIntervalSince(waitStart)
+        if waitForStatus {
+            let adaptiveTimeout = computeStatusTimeout(for: payload, override: statusTimeout)
             logToStderr(
                 String(
-                    format: "Received %d status byte%@ after %.2fs: %@",
-                    statusData.count,
-                    statusData.count == 1 ? "" : "s",
-                    elapsed,
-                    hex
-                )
-            )
-        } else {
-            let elapsed = Date().timeIntervalSince(waitStart)
-            logToStderr(
-                String(
-                    format: "No status bytes within %.2fs window (elapsed %.2fs)",
+                    format: "Waiting up to %.1fs for status (%@ across %d block%@)",
                     adaptiveTimeout,
-                    elapsed
+                    heightDescriptor,
+                    payload.blockCount,
+                    payload.blockCount == 1 ? "" : "s"
                 )
             )
+
+            let waitStart = Date()
+            if let statusData = connection.waitForStatusBytes(timeout: adaptiveTimeout) {
+                let hex = statusData.map { String(format: "%02X", $0) }.joined(separator: " ")
+                waitElapsed = Date().timeIntervalSince(waitStart)
+                logToStderr(
+                    String(
+                        format: "Received %d status byte%@ after %.2fs: %@",
+                        statusData.count,
+                        statusData.count == 1 ? "" : "s",
+                        waitElapsed,
+                        hex
+                    )
+                )
+            } else {
+                waitElapsed = Date().timeIntervalSince(waitStart)
+                logToStderr(
+                    String(
+                        format: "No status bytes within %.2fs window (elapsed %.2fs, common for M02-series printers).",
+                        adaptiveTimeout,
+                        waitElapsed
+                    )
+                )
+            }
+        } else {
+            logToStderr(
+                String(
+                    format: "Status wait skipped (%@ across %d block%@).",
+                    heightDescriptor,
+                    payload.blockCount,
+                    payload.blockCount == 1 ? "" : "s"
+                )
+            )
+        }
+
+        let holdRemaining = max(0, minimumHold - waitElapsed)
+        if holdRemaining > 0 {
+            logToStderr(
+                String(
+                    format: "Holding RFCOMM channel for %.1fs before closing.",
+                    holdRemaining
+                )
+            )
+            Thread.sleep(forTimeInterval: holdRemaining)
         }
 
         let summary = "Sent \(payload.data.count) bytes to \(target.name) [\(target.address)]"

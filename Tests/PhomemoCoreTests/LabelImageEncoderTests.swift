@@ -53,6 +53,7 @@ struct LabelImageEncoderTests {
 
         #expect(payload.pixelWidth == 384)
         #expect(payload.pixelHeight == 2)
+        #expect(payload.originalPixelHeight == 1)
         #expect(payload.data == expected)
     }
 
@@ -69,8 +70,10 @@ struct LabelImageEncoderTests {
 
         #expect(defaultPayload.pixelWidth == 128)
         #expect(defaultPayload.pixelHeight == 5)
+        #expect(defaultPayload.originalPixelHeight == 4)
         #expect(zoomPayload.pixelWidth == 384)
         #expect(zoomPayload.pixelHeight == 13)
+        #expect(zoomPayload.originalPixelHeight == 12)
         #expect(zoomPayload.data.count > defaultPayload.data.count)
     }
 }
