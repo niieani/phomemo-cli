@@ -31,8 +31,8 @@ struct LabelImageEncoderTests {
         #expect(actual == expected)
     }
 
-    @Test("Encodes 1px high line without inflating height")
-    func onePixelLineMaintainsHeight() throws {
+    @Test("Encodes 1px high line with trailing blank row for flush")
+    func onePixelLineIncludesPaddingRow() throws {
         let encoder = LabelImageEncoder()
 
         let imageURL = try #require(
@@ -52,7 +52,7 @@ struct LabelImageEncoderTests {
         let expected = try Data(contentsOf: expectedURL)
 
         #expect(payload.pixelWidth == 384)
-        #expect(payload.pixelHeight == 1)
+        #expect(payload.pixelHeight == 2)
         #expect(payload.data == expected)
     }
 
@@ -68,9 +68,9 @@ struct LabelImageEncoderTests {
         let zoomPayload = try zoomEncoder.encodePayload(imageAt: imageURL)
 
         #expect(defaultPayload.pixelWidth == 128)
-        #expect(defaultPayload.pixelHeight == 4)
+        #expect(defaultPayload.pixelHeight == 5)
         #expect(zoomPayload.pixelWidth == 384)
-        #expect(zoomPayload.pixelHeight == 12)
+        #expect(zoomPayload.pixelHeight == 13)
         #expect(zoomPayload.data.count > defaultPayload.data.count)
     }
 }

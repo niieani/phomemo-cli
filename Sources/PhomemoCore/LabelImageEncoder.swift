@@ -47,12 +47,13 @@ public struct LabelImageEncoder {
         let scaledImage = try scale(image: portraitImage, toWidth: targetWidth)
         let grayscale = try grayscaleBytes(from: scaledImage)
         let width = scaledImage.width
-        let height = scaledImage.height
-        let dithered = floydSteinbergDither(grayscale, width: width, height: height)
-        let rasterBytes = packBits(from: dithered, width: width, height: height)
-        let data = assembleEscPosPayload(from: rasterBytes, width: width, height: height)
-        let blocks = Int(ceil(Double(height) / Double(maxBlockLines)))
-        return Payload(data: data, pixelWidth: width, pixelHeight: height, blockCount: blocks)
+        let originalHeight = scaledImage.height
+        let dithered = floydSteinbergDither(grayscale, width: width, height: originalHeight)
+        let padded = appendTrailingBlankRow(to: dithered, width: width, height: originalHeight)
+        let rasterBytes = packBits(from: padded.pixels, width: width, height: padded.height)
+        let data = assembleEscPosPayload(from: rasterBytes, width: width, height: padded.height)
+        let blocks = Int(ceil(Double(padded.height) / Double(maxBlockLines)))
+        return Payload(data: data, pixelWidth: width, pixelHeight: padded.height, blockCount: blocks)
     }
 
     // MARK: - Image Loading & Normalisation
@@ -226,6 +227,13 @@ public struct LabelImageEncoder {
         }
 
         return output
+    }
+
+    private func appendTrailingBlankRow(to pixels: [UInt8], width: Int, height: Int) -> (pixels: [UInt8], height: Int) {
+        guard width > 0 else { return (pixels, height) }
+        var padded = pixels
+        padded.append(contentsOf: repeatElement(UInt8(255), count: width))
+        return (padded, height + 1)
     }
 
     private func clamp(_ value: Double) -> Double {
