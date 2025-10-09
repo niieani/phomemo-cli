@@ -1,0 +1,257 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+
+public struct LabelImageEncoder {
+    public enum Error: Swift.Error {
+        case unsupportedImage
+        case imageLoadFailed(URL)
+        case imageConversionFailed
+        case bitmapContextCreationFailed
+        case dataGenerationFailed
+    }
+
+    public let targetWidth: Int
+    private let maxBlockLines = 256
+
+    public init(targetWidth: Int = 384) {
+        precondition(targetWidth % 8 == 0, "Target width must be a multiple of 8")
+        self.targetWidth = targetWidth
+    }
+
+    /// Converts the provided image into ESC/POS raster bytes ready for transmission.
+    public func encode(imageAt url: URL) throws -> Data {
+        let sourceImage = try loadImage(at: url)
+        let portraitImage = try rotateToPortraitIfNeeded(image: sourceImage)
+        let scaledImage = try scale(image: portraitImage, toWidth: targetWidth)
+        let grayscale = try grayscaleBytes(from: scaledImage)
+        let height = scaledImage.height
+        let dithered = floydSteinbergDither(grayscale, width: targetWidth, height: height)
+        let rasterBytes = packBits(from: dithered, width: targetWidth, height: height)
+        return assembleEscPosPayload(from: rasterBytes, width: targetWidth, height: height)
+    }
+
+    // MARK: - Image Loading & Normalisation
+
+    private func loadImage(at url: URL) throws -> CGImage {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            throw Error.imageLoadFailed(url)
+        }
+        guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            throw Error.imageLoadFailed(url)
+        }
+        return try normalised(image: image)
+    }
+
+    private func normalised(image: CGImage) throws -> CGImage {
+        guard
+            let context = CGContext(
+                data: nil,
+                width: image.width,
+                height: image.height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            )
+        else {
+            throw Error.bitmapContextCreationFailed
+        }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard let normalised = context.makeImage() else {
+            throw Error.imageConversionFailed
+        }
+        return normalised
+    }
+
+    private func rotateToPortraitIfNeeded(image: CGImage) throws -> CGImage {
+        guard image.width > image.height else {
+            return image
+        }
+
+        guard
+            let context = CGContext(
+                data: nil,
+                width: image.height,
+                height: image.width,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            )
+        else {
+            throw Error.bitmapContextCreationFailed
+        }
+
+        context.translateBy(x: CGFloat(image.height) / 2, y: CGFloat(image.width) / 2)
+        context.rotate(by: -.pi / 2)
+        context.translateBy(x: -CGFloat(image.width) / 2, y: -CGFloat(image.height) / 2)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+
+        guard let rotated = context.makeImage() else {
+            throw Error.imageConversionFailed
+        }
+        return rotated
+    }
+
+    private func scale(image: CGImage, toWidth width: Int) throws -> CGImage {
+        let height = Int(round(Double(image.height) * Double(width) / Double(image.width)))
+        guard
+            let context = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            )
+        else {
+            throw Error.bitmapContextCreationFailed
+        }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let scaled = context.makeImage() else {
+            throw Error.imageConversionFailed
+        }
+        return scaled
+    }
+
+    private func grayscaleBytes(from image: CGImage) throws -> [UInt8] {
+        let width = image.width
+        let height = image.height
+        guard
+            let dataProvider = image.dataProvider,
+            let data = dataProvider.data,
+            let pointer = CFDataGetBytePtr(data)
+        else {
+            throw Error.dataGenerationFailed
+        }
+
+        let bytesPerPixel = image.bitsPerPixel / 8
+        let bytesPerRow = image.bytesPerRow
+        let hasAlpha = image.alphaInfo != .none && image.alphaInfo != .noneSkipLast && image.alphaInfo != .noneSkipFirst
+
+        var grayscale = [UInt8](repeating: 0, count: width * height)
+
+        for y in 0..<height {
+            let rowStart = pointer.advanced(by: y * bytesPerRow)
+            for x in 0..<width {
+                let pixel = rowStart.advanced(by: x * bytesPerPixel)
+                let red = Double(pixel.pointee)
+                let green = Double(pixel.advanced(by: 1).pointee)
+                let blue = Double(pixel.advanced(by: 2).pointee)
+                let alpha = hasAlpha ? Double(pixel.advanced(by: 3).pointee) : 255.0
+                let normalization = alpha > 0 ? (255.0 / alpha) : 0
+                let r = red * normalization
+                let g = green * normalization
+                let b = blue * normalization
+                let luminance = 0.299 * r + 0.587 * g + 0.114 * b
+                let clamped = max(0, min(255, Int(luminance.rounded())))
+                grayscale[y * width + x] = UInt8(clamped)
+            }
+        }
+
+        return grayscale
+    }
+
+    // MARK: - Dithering & Packing
+
+    private func floydSteinbergDither(_ grayscale: [UInt8], width: Int, height: Int) -> [UInt8] {
+        var buffer = grayscale.map { Double($0) }
+        var output = [UInt8](repeating: 0, count: grayscale.count)
+
+        for y in 0..<height {
+            for x in 0..<width {
+                let index = y * width + x
+                let oldPixel = buffer[index]
+                let newPixel: Double = oldPixel < 128 ? 0 : 255
+                output[index] = newPixel == 0 ? 0 : 255
+                let error = oldPixel - newPixel
+
+                if x + 1 < width {
+                    buffer[index + 1] = clamp(buffer[index + 1] + error * (7.0 / 16.0))
+                }
+                if y + 1 < height {
+                    if x > 0 {
+                        buffer[index + width - 1] = clamp(buffer[index + width - 1] + error * (3.0 / 16.0))
+                    }
+                    buffer[index + width] = clamp(buffer[index + width] + error * (5.0 / 16.0))
+                    if x + 1 < width {
+                        buffer[index + width + 1] = clamp(buffer[index + width + 1] + error * (1.0 / 16.0))
+                    }
+                }
+            }
+        }
+
+        return output
+    }
+
+    private func clamp(_ value: Double) -> Double {
+        return min(255, max(0, value))
+    }
+
+    private func packBits(from pixels: [UInt8], width: Int, height: Int) -> [UInt8] {
+        let bytesPerLine = width / 8
+        var packed = [UInt8](repeating: 0, count: bytesPerLine * height)
+
+        for y in 0..<height {
+            for x in 0..<width {
+                let index = y * width + x
+                let byteIndex = y * bytesPerLine + x / 8
+                let bitPosition = 7 - (x % 8)
+                if pixels[index] == 0 {
+                    packed[byteIndex] |= UInt8(1 << bitPosition)
+                }
+            }
+        }
+
+        return packed.map { $0 == 0x0A ? 0x14 : $0 }
+    }
+
+    // MARK: - ESC/POS Assembly
+
+    private func assembleEscPosPayload(from rasterBytes: [UInt8], width: Int, height: Int) -> Data {
+        var data = Data()
+        data.append(contentsOf: Self.header)
+
+        let bytesPerLine = width / 8
+        var currentLine = 0
+
+        while currentLine < height {
+            let linesInBlock = min(maxBlockLines, height - currentLine)
+
+            data.append(contentsOf: Self.blockPrefix)
+            let lineCount = UInt16(linesInBlock - 1).littleEndian
+            withUnsafeBytes(of: lineCount) { data.append(contentsOf: $0) }
+
+            for line in 0..<linesInBlock {
+                let offset = (currentLine + line) * bytesPerLine
+                let slice = rasterBytes[offset..<(offset + bytesPerLine)]
+                data.append(contentsOf: slice)
+            }
+
+            currentLine += linesInBlock
+        }
+
+        data.append(contentsOf: Self.footer)
+        return data
+    }
+
+    private static let header: [UInt8] = [
+        0x1b, 0x40, 0x1b, 0x61, 0x01, 0x1f, 0x11, 0x02, 0x04
+    ]
+
+    private static let blockPrefix: [UInt8] = [
+        0x1d, 0x76, 0x30, 0x00, 0x30, 0x00
+    ]
+
+    private static let footer: [UInt8] = [
+        0x1b, 0x64, 0x02,
+        0x1b, 0x64, 0x02,
+        0x1f, 0x11, 0x08,
+        0x1f, 0x11, 0x0e,
+        0x1f, 0x11, 0x07,
+        0x1f, 0x11, 0x09
+    ]
+}

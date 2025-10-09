@@ -10,7 +10,7 @@ Deliver Phase 0 and Phase 1 from `PLAN.md`: a Swift command-line tool that encod
 ## Tooling Expectations
 - Use Swift 5.9+ (Xcode 15+) with Swift Package Manager. Target macOS Sonoma for Bluetooth APIs.
 - Organise code under `Sources/` and `Tests/` per SwiftPM conventions.
-- Use Swift ArgumentParser for CLI ergonomics, XCTest for unit tests.
+- Use Swift ArgumentParser for CLI ergonomics, Swift Testing instead of XCTest for unit tests (see https://developer.apple.com/documentation/Testing/MigratingFromXCTest)
 - Prefer pure Swift dependencies; only reach for Objective-C bridges when talking to IOBluetooth.
 
 ## Hardware Notes
