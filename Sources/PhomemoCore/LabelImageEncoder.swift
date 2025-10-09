@@ -19,8 +19,25 @@ public struct LabelImageEncoder {
         self.targetWidth = targetWidth
     }
 
+    public struct Payload {
+        public let data: Data
+        public let pixelHeight: Int
+        public let blockCount: Int
+
+        public init(data: Data, pixelHeight: Int, blockCount: Int) {
+            self.data = data
+            self.pixelHeight = pixelHeight
+            self.blockCount = blockCount
+        }
+    }
+
     /// Converts the provided image into ESC/POS raster bytes ready for transmission.
     public func encode(imageAt url: URL) throws -> Data {
+        try encodePayload(imageAt: url).data
+    }
+
+    /// Returns ESC/POS bytes along with useful metadata (height, block count).
+    public func encodePayload(imageAt url: URL) throws -> Payload {
         let sourceImage = try loadImage(at: url)
         let portraitImage = try rotateToPortraitIfNeeded(image: sourceImage)
         let scaledImage = try scale(image: portraitImage, toWidth: targetWidth)
@@ -28,7 +45,9 @@ public struct LabelImageEncoder {
         let height = scaledImage.height
         let dithered = floydSteinbergDither(grayscale, width: targetWidth, height: height)
         let rasterBytes = packBits(from: dithered, width: targetWidth, height: height)
-        return assembleEscPosPayload(from: rasterBytes, width: targetWidth, height: height)
+        let data = assembleEscPosPayload(from: rasterBytes, width: targetWidth, height: height)
+        let blocks = Int(ceil(Double(height) / Double(maxBlockLines)))
+        return Payload(data: data, pixelHeight: height, blockCount: blocks)
     }
 
     // MARK: - Image Loading & Normalisation

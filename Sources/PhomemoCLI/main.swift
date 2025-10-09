@@ -21,6 +21,9 @@ struct PhomemoPrinterCLI: ParsableCommand {
     @Option(name: .long, help: "Case-insensitive substring of the printer's Bluetooth name.")
     var deviceName: String?
 
+    @Option(name: .long, help: "Override the status wait timeout in seconds (defaults to a size-based heuristic).")
+    var statusTimeout: Double?
+
     @Flag(name: [.short, .customLong("list")], help: "List paired Phomemo printers and exit.")
     var listPrinters = false
 
@@ -45,10 +48,11 @@ struct PhomemoPrinterCLI: ParsableCommand {
 
         let inputURL = URL(fileURLWithPath: inputPath)
         let encoder = LabelImageEncoder()
-        let data = try encoder.encode(imageAt: inputURL)
+        let payload = try encoder.encodePayload(imageAt: inputURL)
+        let data = payload.data
 
         if send {
-            try send(data, using: transport, filter: filter)
+            try send(payload: payload, using: transport, filter: filter)
             if let outputPath = output {
                 try data.write(to: URL(fileURLWithPath: outputPath))
             }
@@ -82,7 +86,7 @@ struct PhomemoPrinterCLI: ParsableCommand {
         }
     }
 
-    private func send(_ data: Data, using transport: BluetoothTransport, filter: BluetoothTransport.DiscoveryFilter) throws {
+    private func send(payload: LabelImageEncoder.Payload, using transport: BluetoothTransport, filter: BluetoothTransport.DiscoveryFilter) throws {
         func logToStderr(_ message: String) {
             guard let data = (message + "\n").data(using: .utf8) else { return }
             FileHandle.standardError.write(data)
@@ -103,18 +107,59 @@ struct PhomemoPrinterCLI: ParsableCommand {
             try? connection.close()
         }
 
-        try connection.send(data)
+        try connection.send(payload.data)
 
-        let statusTimeout: TimeInterval = 8
-        if let statusData = connection.waitForStatusBytes(timeout: statusTimeout) {
+        let adaptiveTimeout = computeStatusTimeout(for: payload, override: statusTimeout)
+        logToStderr(
+            String(
+                format: "Waiting up to %.1fs for status (height: %d px across %d block%@)",
+                adaptiveTimeout,
+                payload.pixelHeight,
+                payload.blockCount,
+                payload.blockCount == 1 ? "" : "s"
+            )
+        )
+
+        let waitStart = Date()
+        if let statusData = connection.waitForStatusBytes(timeout: adaptiveTimeout) {
             let hex = statusData.map { String(format: "%02X", $0) }.joined(separator: " ")
-            logToStderr("Received \(statusData.count) status bytes: \(hex)")
+            let elapsed = Date().timeIntervalSince(waitStart)
+            logToStderr(
+                String(
+                    format: "Received %d status byte%@ after %.2fs: %@",
+                    statusData.count,
+                    statusData.count == 1 ? "" : "s",
+                    elapsed,
+                    hex
+                )
+            )
         } else {
-            logToStderr(String(format: "No status bytes within %.1fs window", statusTimeout))
+            let elapsed = Date().timeIntervalSince(waitStart)
+            logToStderr(
+                String(
+                    format: "No status bytes within %.2fs window (elapsed %.2fs)",
+                    adaptiveTimeout,
+                    elapsed
+                )
+            )
         }
 
-        let summary = "Sent \(data.count) bytes to \(target.name) [\(target.address)]"
+        let summary = "Sent \(payload.data.count) bytes to \(target.name) [\(target.address)]"
         logToStderr(summary)
+    }
+
+    private func computeStatusTimeout(for payload: LabelImageEncoder.Payload, override: Double?) -> TimeInterval {
+        if let override, override > 0 {
+            return override
+        }
+
+        let dataBytes = payload.data.count
+        let estimatedProcessingRate: Double = 2300 // Approx. bytes per second based on observed jobs.
+        let mechanicalSlope: Double = 0.0025 // Seconds per pixel row (heuristic guard for taller labels).
+        let baseEstimate = Double(dataBytes) / estimatedProcessingRate
+        let heightEstimate = Double(payload.pixelHeight) * mechanicalSlope
+        let estimate = baseEstimate + heightEstimate + 2 // Add guard band.
+        return max(8, estimate)
     }
 }
 
