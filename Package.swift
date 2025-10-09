@@ -28,7 +28,8 @@ let package = Package(
             name: "PhomemoCore",
             dependencies: [],
             linkerSettings: [
-                .linkedFramework("IOBluetooth")
+                .linkedFramework("IOBluetooth"),
+                .linkedFramework("AppKit")
             ]
         ),
         .executableTarget(

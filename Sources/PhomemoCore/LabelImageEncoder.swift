@@ -51,23 +51,18 @@ public struct LabelImageEncoder {
     /// Returns ESC/POS bytes along with useful metadata (height, block count).
     public func encodePayload(imageAt url: URL) throws -> Payload {
         let sourceImage = try loadImage(at: url)
-        let portraitImage = try rotateToPortraitIfNeeded(image: sourceImage)
-        let scaledImage = try scale(image: portraitImage, toWidth: targetWidth)
-        let grayscale = try grayscaleBytes(from: scaledImage)
-        let width = scaledImage.width
-        let originalHeight = scaledImage.height
-        let dithered = floydSteinbergDither(grayscale, width: width, height: originalHeight)
-        let padded = appendTrailingBlankRow(to: dithered, width: width, height: originalHeight)
-        let rasterBytes = packBits(from: padded.pixels, width: width, height: padded.height)
-        let data = assembleEscPosPayload(from: rasterBytes, width: width, height: padded.height)
-        let blocks = Int(ceil(Double(padded.height) / Double(maxBlockLines)))
-        return Payload(
-            data: data,
-            pixelWidth: width,
-            pixelHeight: padded.height,
-            originalPixelHeight: originalHeight,
-            blockCount: blocks
-        )
+        return try encodePayload(normalisedImage: sourceImage, autoRotate: true)
+    }
+
+    /// Converts an in-memory CGImage into ESC/POS bytes.
+    public func encode(image: CGImage, autoRotate: Bool = true) throws -> Data {
+        try encodePayload(image: image, autoRotate: autoRotate).data
+    }
+
+    /// Returns ESC/POS bytes plus metadata for an in-memory CGImage.
+    public func encodePayload(image: CGImage, autoRotate: Bool = true) throws -> Payload {
+        let normalisedImage = try normalised(image: image)
+        return try encodePayload(normalisedImage: normalisedImage, autoRotate: autoRotate)
     }
 
     // MARK: - Image Loading & Normalisation
@@ -101,6 +96,32 @@ public struct LabelImageEncoder {
             throw Error.imageConversionFailed
         }
         return normalised
+    }
+
+    private func encodePayload(normalisedImage image: CGImage, autoRotate: Bool) throws -> Payload {
+        let portraitImage: CGImage
+        if autoRotate {
+            portraitImage = try rotateToPortraitIfNeeded(image: image)
+        } else {
+            portraitImage = image
+        }
+
+        let scaledImage = try scale(image: portraitImage, toWidth: targetWidth)
+        let grayscale = try grayscaleBytes(from: scaledImage)
+        let width = scaledImage.width
+        let originalHeight = scaledImage.height
+        let dithered = floydSteinbergDither(grayscale, width: width, height: originalHeight)
+        let padded = appendTrailingBlankRow(to: dithered, width: width, height: originalHeight)
+        let rasterBytes = packBits(from: padded.pixels, width: width, height: padded.height)
+        let data = assembleEscPosPayload(from: rasterBytes, width: width, height: padded.height)
+        let blocks = Int(ceil(Double(padded.height) / Double(maxBlockLines)))
+        return Payload(
+            data: data,
+            pixelWidth: width,
+            pixelHeight: padded.height,
+            originalPixelHeight: originalHeight,
+            blockCount: blocks
+        )
     }
 
     private func rotateToPortraitIfNeeded(image: CGImage) throws -> CGImage {

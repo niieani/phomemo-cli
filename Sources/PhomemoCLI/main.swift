@@ -1,4 +1,5 @@
 import ArgumentParser
+import CoreGraphics
 import Foundation
 import PhomemoCore
 
@@ -23,6 +24,16 @@ struct PhomemoPrinterCLI: ParsableCommand {
 
     @Option(name: .long, help: "Override the status wait timeout in seconds (defaults to a size-based heuristic).")
     var statusTimeout: Double?
+
+    @Option(name: .long, help: "Inline text to render and print (supports escaped newlines, e.g. \\n).")
+    var text: String?
+
+    @Option(
+        name: .customLong("text-file"),
+        help: "Path to a UTF-8 text file to render and print.",
+        completion: .file()
+    )
+    var textFile: String?
 
     @Flag(name: [.short, .customLong("list")], help: "List paired Phomemo printers and exit.")
     var listPrinters = false
@@ -52,13 +63,9 @@ struct PhomemoPrinterCLI: ParsableCommand {
             return
         }
 
-        guard let inputPath else {
-            throw ValidationError("Provide an image path to encode or pass --list to inspect paired printers.")
-        }
-
-        let inputURL = URL(fileURLWithPath: inputPath)
+        let content = try resolveContent()
         let encoder = LabelImageEncoder(zoomToFit: zoomToFit)
-        let payload = try encoder.encodePayload(imageAt: inputURL)
+        let payload = try encode(content: content, using: encoder)
         let data = payload.data
 
         if send {
@@ -75,6 +82,93 @@ struct PhomemoPrinterCLI: ParsableCommand {
         } else {
             try write(data)
         }
+    }
+
+    private func resolveContent() throws -> InputContent {
+        let suppliedCount = [inputPath, text, textFile].compactMap { $0 }.count
+        if suppliedCount > 1 {
+            throw ValidationError("Provide only one of: image path, --text, or --text-file.")
+        }
+
+        if let inline = text {
+            let expanded = expandEscapeSequences(in: inline)
+            return .text(expanded)
+        }
+
+        if let filePath = textFile {
+            let url = URL(fileURLWithPath: filePath)
+            do {
+                let contents = try String(contentsOf: url, encoding: .utf8)
+                return .text(contents)
+            } catch {
+                throw ValidationError("Failed to load text file at \(filePath): \(error.localizedDescription)")
+            }
+        }
+
+        if let path = inputPath {
+            let url = URL(fileURLWithPath: path)
+            return .image(url)
+        }
+
+        throw ValidationError("Provide an image path, --text, or --text-file (or pass --list to inspect paired printers).")
+    }
+
+    private func encode(content: InputContent, using encoder: LabelImageEncoder) throws -> LabelImageEncoder.Payload {
+        switch content {
+        case let .image(url):
+            return try encoder.encodePayload(imageAt: url)
+        case let .text(text):
+            let renderer = LabelTextRenderer(targetWidth: encoder.targetWidth)
+            let image: CGImage
+            do {
+                image = try renderer.render(text: text)
+            } catch let error as LabelTextRenderer.Error {
+                switch error {
+                case .emptyText:
+                    throw ValidationError("Provided text is empty after trimming whitespace.")
+                case .contextCreationFailed:
+                    throw ValidationError("Unable to create drawing context for text rendering.")
+                }
+            } catch {
+                throw ValidationError("Failed to render text: \(error.localizedDescription)")
+            }
+            return try encoder.encodePayload(image: image, autoRotate: false)
+        }
+    }
+
+    private func expandEscapeSequences(in text: String) -> String {
+        var result = ""
+        var iterator = text.makeIterator()
+        var isEscaping = false
+
+        while let character = iterator.next() {
+            if isEscaping {
+                switch character {
+                case "n":
+                    result.append("\n")
+                case "r":
+                    result.append("\r")
+                case "t":
+                    result.append("\t")
+                case "\\":
+                    result.append("\\")
+                default:
+                    result.append("\\")
+                    result.append(character)
+                }
+                isEscaping = false
+            } else if character == "\\" {
+                isEscaping = true
+            } else {
+                result.append(character)
+            }
+        }
+
+        if isEscaping {
+            result.append("\\")
+        }
+
+        return result
     }
 
     private func listPairedPrinters(using transport: BluetoothTransport, filter: BluetoothTransport.DiscoveryFilter) throws {
@@ -214,4 +308,9 @@ private extension Array {
     var onlyElement: Element? {
         count == 1 ? first : nil
     }
+}
+
+private enum InputContent {
+    case image(URL)
+    case text(String)
 }
