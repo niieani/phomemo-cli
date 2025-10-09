@@ -27,7 +27,9 @@ public struct BluetoothPrinterDescriptor: Hashable, Sendable {
 public final class BluetoothTransport {
     public enum TransportError: Swift.Error, Sendable {
         case deviceUnavailable(String)
-        case openChannelFailed(IOReturn)
+        case channelNotFound
+        case connectionFailed(IOReturn)
+        case openChannelFailed(IOReturn, [BluetoothRFCOMMChannelID])
         case writeFailed(IOReturn)
         case closeFailed(IOReturn)
     }
@@ -74,9 +76,12 @@ public final class BluetoothTransport {
                     return nil
                 }
 
+                let resolvedChannel = Self.preferredChannelID(for: device) ?? 1
+
                 return BluetoothPrinterDescriptor(
                     name: name,
-                    address: normalisedAddress
+                    address: normalisedAddress,
+                    channelID: resolvedChannel
                 )
             }
             .sorted(by: { lhs, rhs in
@@ -93,33 +98,132 @@ public final class BluetoothTransport {
             throw TransportError.deviceUnavailable(descriptor.address)
         }
 
-        var channelPointer: IOBluetoothRFCOMMChannel?
-        let status = device.openRFCOMMChannelSync(
-            &channelPointer,
-            withChannelID: descriptor.channelID,
-            delegate: nil
-        )
+        try Self.ensureBasebandConnection(for: device)
 
-        guard status == kIOReturnSuccess, let channel = channelPointer else {
-            throw TransportError.openChannelFailed(status)
+        let candidates = Self.channelCandidates(for: device, preferred: descriptor.channelID)
+        guard !candidates.isEmpty else {
+            throw TransportError.channelNotFound
         }
 
-        return RFCOMMConnection(channel: channel)
+        var lastStatus: IOReturn = kIOReturnError
+
+        for candidateID in candidates {
+            let delegateProxy = RFCOMMChannelDelegateProxy()
+            var channelPointer: IOBluetoothRFCOMMChannel?
+            let status = device.openRFCOMMChannelSync(
+                &channelPointer,
+                withChannelID: candidateID,
+                delegate: delegateProxy
+            )
+
+            if status == kIOReturnSuccess, let channel = channelPointer {
+                return RFCOMMConnection(channel: channel, delegate: delegateProxy)
+            }
+
+            lastStatus = status
+        }
+
+        throw TransportError.openChannelFailed(lastStatus, candidates)
+    }
+
+    private static func preferredChannelID(for device: IOBluetoothDevice) -> BluetoothRFCOMMChannelID? {
+        channelCandidates(for: device, preferred: 0).first
+    }
+
+    private static func channelCandidates(for device: IOBluetoothDevice, preferred: BluetoothRFCOMMChannelID) -> [BluetoothRFCOMMChannelID] {
+        var candidates: [BluetoothRFCOMMChannelID] = []
+        var seen = Set<BluetoothRFCOMMChannelID>()
+
+        func appendIfNeeded(_ value: BluetoothRFCOMMChannelID) {
+            guard value > 0, !seen.contains(value) else { return }
+            candidates.append(value)
+            seen.insert(value)
+        }
+
+        appendIfNeeded(preferred)
+
+        populateServicesIfNeeded(for: device)
+
+        if let services = device.services as? [IOBluetoothSDPServiceRecord] {
+            for service in services {
+                var channelID: BluetoothRFCOMMChannelID = 0
+                let status = service.getRFCOMMChannelID(&channelID)
+                if status == kIOReturnSuccess {
+                    appendIfNeeded(channelID)
+                }
+            }
+        }
+
+        for fallback in BluetoothRFCOMMChannelID(1)...BluetoothRFCOMMChannelID(30) {
+            appendIfNeeded(fallback)
+        }
+
+        return candidates
     }
 
     private static func isLikelyPhomemoPrinter(name: String) -> Bool {
         let target = name.lowercased()
         let prefixes = ["phomemo", "m02", "m03", "m04", "d30", "d35"]
-        return prefixes.contains(where: { target.hasPrefix($0) })
+        return prefixes.contains(where: { target.contains($0) })
+    }
+}
+
+extension BluetoothTransport {
+    private static func ensureBasebandConnection(for device: IOBluetoothDevice) throws {
+        if device.isConnected() {
+            return
+        }
+
+        let status = device.openConnection()
+
+        let timeout: TimeInterval = 5
+        let deadline = Date().addingTimeInterval(timeout)
+        while !device.isConnected(), Date() < deadline {
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.1))
+        }
+
+        if !device.isConnected() {
+            throw TransportError.connectionFailed(status)
+        }
+    }
+}
+
+extension BluetoothTransport {
+    private static func populateServicesIfNeeded(for device: IOBluetoothDevice) {
+        if let services = device.services as? [IOBluetoothSDPServiceRecord],
+           !services.isEmpty {
+            return
+        }
+
+        let status = device.performSDPQuery(nil)
+        if status != kIOReturnSuccess {
+            return
+        }
+
+        let timeout: TimeInterval = 5
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.1))
+
+            if let services = device.services as? [IOBluetoothSDPServiceRecord],
+               !services.isEmpty {
+                break
+            }
+        }
     }
 }
 
 public final class RFCOMMConnection {
     private let channel: IOBluetoothRFCOMMChannel
+    private let delegate: RFCOMMChannelDelegateProxy
     private var closed = false
 
-    init(channel: IOBluetoothRFCOMMChannel) {
+    init(channel: IOBluetoothRFCOMMChannel, delegate: RFCOMMChannelDelegateProxy) {
         self.channel = channel
+        self.delegate = delegate
+        self.delegate.onClosed = { [weak self] in
+            self?.closed = true
+        }
     }
 
     deinit {
@@ -171,4 +275,37 @@ public final class RFCOMMConnection {
 
 public extension BluetoothTransport.DiscoveryFilter {
     static let phomemoDefault = BluetoothTransport.DiscoveryFilter(nameSubstring: nil, address: nil)
+}
+
+extension BluetoothTransport.TransportError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .deviceUnavailable(let address):
+            return "The Bluetooth device at \(address) is no longer paired or reachable."
+        case .channelNotFound:
+            return "No RFCOMM service advertisement was found on the device. Re-pair the printer or power cycle it and try again."
+        case .connectionFailed(let status):
+            return "Failed to establish a baseband connection to the printer (IOReturn \(describe(status))). Ensure the printer is powered on and not connected elsewhere."
+        case .openChannelFailed(let status, let channels):
+            let channelList = channels.map(String.init).joined(separator: ", ")
+            return "Unable to open an RFCOMM channel to the printer (IOReturn \(describe(status))). Channels attempted: [\(channelList)]. Ensure Bluetooth permissions are granted and the printer is available."
+        case .writeFailed(let status):
+            return "Failed while writing to the RFCOMM channel (IOReturn \(describe(status)))."
+        case .closeFailed(let status):
+            return "Closing the RFCOMM channel failed (IOReturn \(describe(status)))."
+        }
+    }
+}
+
+private func describe(_ status: IOReturn) -> String {
+    let hex = String(format: "0x%08X", UInt32(bitPattern: status))
+    return "\(hex) / \(status)"
+}
+
+final class RFCOMMChannelDelegateProxy: NSObject, IOBluetoothRFCOMMChannelDelegate {
+    var onClosed: (() -> Void)?
+
+    func rfcommChannelClosed(_ rfcommChannel: IOBluetoothRFCOMMChannel!) {
+        onClosed?()
+    }
 }

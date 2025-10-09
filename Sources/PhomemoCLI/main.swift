@@ -9,8 +9,8 @@ struct PhomemoPrinterCLI: ParsableCommand {
         abstract: "Encode images for Phomemo M02 printers and output ESC/POS raster bytes."
     )
 
-    @Argument(help: "Path to the image file to encode.")
-    var inputPath: String
+    @Argument(help: "Path to the image file to encode.", completion: .file())
+    var inputPath: String?
 
     @Option(name: .shortAndLong, help: "Write output to the provided file instead of stdout.")
     var output: String?
@@ -21,7 +21,7 @@ struct PhomemoPrinterCLI: ParsableCommand {
     @Option(name: .long, help: "Case-insensitive substring of the printer's Bluetooth name.")
     var deviceName: String?
 
-    @Flag(name: .shortAndLong, help: "List paired Phomemo printers and exit.")
+    @Flag(name: [.short, .customLong("list")], help: "List paired Phomemo printers and exit.")
     var listPrinters = false
 
     @Flag(name: .long, help: "Send the encoded data to the selected Bluetooth printer.")
@@ -37,6 +37,10 @@ struct PhomemoPrinterCLI: ParsableCommand {
         if listPrinters {
             try listPairedPrinters(using: transport, filter: filter)
             return
+        }
+
+        guard let inputPath else {
+            throw ValidationError("Provide an image path to encode or pass --list to inspect paired printers.")
         }
 
         let inputURL = URL(fileURLWithPath: inputPath)
@@ -95,6 +99,10 @@ struct PhomemoPrinterCLI: ParsableCommand {
         }
 
         try connection.send(data)
+        let summary = "Sent \(data.count) bytes to \(target.name) [\(target.address)]"
+        if let summaryData = (summary + "\n").data(using: .utf8) {
+            FileHandle.standardError.write(summaryData)
+        }
     }
 }
 
