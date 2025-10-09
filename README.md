@@ -13,7 +13,7 @@ Swift command-line tooling for encoding raster images and talking to Phomemo M02
 - Backed by Swift Testing test suites and fixtures validated against the reverse-engineered Linux tooling.
 
 ## Requirements
-- macOS 14 Sonoma or newer with Xcode 15 / Swift 6 toolchain (Swift 5.9+ language mode).
+- macOS 14 Sonoma or newer with Xcode 16 / Swift 6.0 toolchain (or a standalone Swift 6 toolchain from swift.org).
 - A paired Phomemo M02-series printer (System Settings → Bluetooth).
 - Local build environment with Swift Package Manager (`swift` command).
 
