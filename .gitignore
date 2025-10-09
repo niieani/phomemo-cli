@@ -1,4 +1,5 @@
 phomemo-tools/
-uv.lock
-__pycache__/
-*.pyc
+.build/
+.swiftpm/
+DerivedData/
+*.xcworkspace

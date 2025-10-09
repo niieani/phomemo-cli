@@ -1,40 +1,33 @@
 # Project Guide for Future Agents
 
-## Repository Layout
-- `PLAN.md` – staged roadmap for the macOS Bluetooth printing tool.
-- `phomemo-tools/` – upstream reverse-engineered reference (ignored by git, do not modify).
-- `AGENTS.md` – this orientation guide.
-- Future artifacts will live at repo root with a modern Python/`uv` toolchain (see below).
+## Context & History
+- `phomemo-tools/` contains the original reverse-engineered Linux tooling. Keep it as read-only reference.
+- A Python/pyserial attempt lived briefly in this repo. It stalled because macOS lacks working RFCOMM support in Python (no `AF_BLUETOOTH` sockets, PyBluez builds fail, serial `/dev/cu.*` links hang). We removed that prototype and are rebooting the effort in Swift.
 
-## Current Goal
-Deliver Stage 0 of `PLAN.md`: a Python-based CLI (`phomemo_bt_print`) that streams images to the Phomemo M02 over Bluetooth serial (`/dev/tty.Mrin_M02`) on macOS and includes basic testing/documentation.
+## Current Mission
+Deliver Phase 0 and Phase 1 from `PLAN.md`: a Swift command-line tool that encodes images into the ESC/POS raster format and prints them to a paired Phomemo M02 via IOBluetooth RFCOMM.
 
 ## Tooling Expectations
-- Use Python 3.11+.
-- Package and run commands with `uv` / `uvx` (https://github.com/astral-sh/uv). Avoid `pipx`.
-- Dependencies: Pillow (image processing) and pyserial (Bluetooth SPP via serial device).
-- Tests should be runnable via `uv run pytest` once Stage 1 scaffolding is in place.
+- Use Swift 5.9+ (Xcode 15+) with Swift Package Manager. Target macOS Sonoma for Bluetooth APIs.
+- Organise code under `Sources/` and `Tests/` per SwiftPM conventions.
+- Use Swift ArgumentParser for CLI ergonomics, XCTest for unit tests.
+- Prefer pure Swift dependencies; only reach for Objective-C bridges when talking to IOBluetooth.
 
-## Hardware Considerations
-- Printer is paired and exposes `/dev/tty.Mrin_M02`. Live tests must run outside the sandbox; request elevated command execution when needed.
-- USB transport currently unreliable; focus on Bluetooth.
+## Hardware Notes
+- The printer is already paired with the host Mac; its MAC address can be viewed in System Settings → Bluetooth.
+- Live Bluetooth tests must run outside the Codex sandbox; request elevated command execution if needed.
+- USB remains flaky—focus solely on Bluetooth until the RFCOMM path works reliably.
 
-## Coding Guidelines
-- Keep new code under `src/phomemo_bt/`.
-- Encapsulate protocol logic: separate encoder (ESC/POS byte stream) from transport (serial writes).
-- Add concise comments for non-obvious protocol bits.
-- Prefer deterministic tests—leverage `phomemo-tools/tools/format-checker.py` to validate byte streams.
+## Development Checklist
+1. Re-run `swift package init --type executable` if the package skeleton is missing.
+2. Implement the ESC/POS encoder and cover it with `swift test` (compare against known-good byte streams from `phomemo-tools`).
+3. Build the RFCOMM transport using IOBluetooth APIs.
+4. Wire the CLI to choose devices, preview output, and stream bytes.
+5. Document successful print commands and troubleshooting steps.
 
-## Development Checklist (Stage 0)
-1. Create `pyproject.toml` + minimal `uv` config.
-2. Implement encoder, transport, and CLI modules.
-3. Provide sample assets/tests (e.g., small PNG) and integrate the format checker.
-4. Document setup and usage in README/PLAN (including sandbox escape notes for real printing).
-5. Perform a manual print test to confirm end-to-end behavior.
-6. Run `uv run pytest` outside the sandbox if permission issues prevent executing it locally.
+## Collaboration Tips
+- Update `PLAN.md` when the roadmap shifts.
+- Note any hardware quirks and manual test results in commit messages or README.
+- If you need to revisit the Python approach, document why before restoring any of the old files.
 
-## Communication Tips
-- Surface blockers early, especially around hardware access or sandbox limitations.
-- If plan adjustments are needed, update `PLAN.md` with rationale before coding.
-
-Stay focused on incremental progress, keep commits reviewable, and lean on the existing protocol reference when in doubt. Good luck!
+You’re building the Swift version from scratch—keep commits small, test frequently, and rely on the reference repo for protocol details. Good luck!

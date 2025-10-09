@@ -1,46 +1,32 @@
-# Phomemo Bluetooth Printing (macOS PoC)
+# Phomemo M02 macOS CLI (Swift)
 
-Stage 0 prototype for printing images to a Phomemo M02 thermal printer over Bluetooth on macOS. The project builds on the protocol insights from `phomemo-tools/` but delivers a fresh Python CLI managed via [`uv`](https://github.com/astral-sh/uv).
+We maintain a Swift command-line project that prints images to the Phomemo M02 thermal printer over Bluetooth RFCOMM on macOS.
 
-## Requirements
-- macOS with Python 3.11+ (preinstalled on modern macOS or via `uv python install`).
-- Phomemo M02 paired over Bluetooth. Confirm the serial device exists (System Settings → Bluetooth) and note the `/dev/tty.Mrin_M02` style path.
-- [`uv`](https://github.com/astral-sh/uv) installed (`curl -LsSf https://astral.sh/uv/install.sh | sh`).
+## Why Swift?
+We previously attempted a Python-based CLI. It stalled because macOS either exposes USB serial devices that hang mid-transfer or requires RFCOMM support that Python libraries do not currently provide (no `AF_BLUETOOTH` in the stdlib, PyBluez/pybluez2 fail to build, `/dev/cu.*` time out). To avoid those platform gaps we decided to build a native Swift tool using Apple’s Bluetooth frameworks.
 
-## Quickstart
-```bash
-# Install dependencies
-uv sync
+## Repository Layout
+- `phomemo-tools/` – upstream Linux tools, kept for protocol reference (do not modify).
+- `PLAN.md` – current roadmap for the Swift implementation.
+- `AGENTS.md` – orientation note for future contributors.
+- `Sources/`, `Tests/` – Swift Package Manager directories (to be created as part of Phase 0).
 
-# Print an image
-uvx phomemo-bt-print path/to/image.png
+## Roadmap Snapshot
+See `PLAN.md` for full details. Current focus:
+1. Create a SwiftPM executable package and implement the ESC/POS encoder with unit tests.
+2. Add an IOBluetooth-based RFCOMM transport for printing.
+3. Improve UX (preview mode, presets) and document release packaging.
 
-# Optional: specify a device, save a preview, or dry-run the byte stream
-uvx phomemo-bt-print path/to/image.png --device /dev/cu.Mrin_M02 --preview preview.png
-uvx phomemo-bt-print path/to/image.png --dry-run > output.bin
-```
+## Getting Started
+1. Ensure Xcode 15+ / Swift 5.9+ is installed.
+2. Run `swift package init --type executable` (once) to scaffold the project.
+3. Follow Phase 0 tasks in `PLAN.md` to implement the encoder and CLI stub.
 
-## CLI Options
-- `--device PATH` – override the serial device (default `/dev/cu.Mrin_M02`).
-- `--baudrate N` – override the serial baudrate (default 9600; usually fine).
-- `--chunk-size N` – adjust bytes per serial write chunk (advanced troubleshooting).
-- `--timeout S` – override serial timeout (seconds) before giving up on a stalled transfer.
-- `--feed-lines N` – tweak trailing feed distance after printing.
-- `--no-auto-rotate` – keep original orientation instead of rotating to portrait.
-- `--preview PATH` – save the dithered/processed bitmap used for printing.
-- `--dry-run` – write the ESC/POS byte stream to stdout for inspection.
-- `--list-devices` – list candidate serial ports detected via `pyserial`.
+## Testing & Validation
+- Use `swift test` for unit coverage.
+- Leverage `phomemo-tools/tools/format-checker.py` to validate generated ESC/POS streams when needed.
+- Document manual print results (command + outcome) once the Bluetooth transport is ready.
 
-## Testing
-```bash
-uv run pytest
-```
-Tests exercise the encoder and validate the stream structure against known protocol constraints. A live print smoke test still requires manual execution.
-
-## Manual Printing Notes
-- Running `phomemo-bt-print` against the real printer writes to `/dev/tty.*`. When working inside the Codex sandbox, request elevated execution for the print command.
-- If the printer returns status bytes, they are echoed to stderr in hex form. Power-cycle the printer if you hit serial timeouts.
-- macOS may prompt for permissions the first time a terminal app accesses Bluetooth serial devices; approve the request or rerun with `sudo`.
-
-## Next Steps
-See `PLAN.md` for staged milestones. Stage 1 expands ergonomics (automatic device discovery, presets, more tests); Stage 2 explores richer features (text templates, batch jobs, CUPS integration, USB transport).
+## Notes
+- All live Bluetooth operations must run outside the Codex sandbox.
+- Keep commits small and reference protocol constants from `phomemo-tools`.

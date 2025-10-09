@@ -1,2 +1,0 @@
-[console_scripts]
-phomemo-bt-print = phomemo_bt.cli:main
