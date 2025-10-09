@@ -39,8 +39,7 @@ public struct LabelImageEncoder {
     /// Returns ESC/POS bytes along with useful metadata (height, block count).
     public func encodePayload(imageAt url: URL) throws -> Payload {
         let sourceImage = try loadImage(at: url)
-        let portraitImage = try rotateToPortraitIfNeeded(image: sourceImage)
-        let scaledImage = try scale(image: portraitImage, toWidth: targetWidth)
+        let scaledImage = try scale(image: sourceImage, toWidth: targetWidth)
         let grayscale = try grayscaleBytes(from: scaledImage)
         let height = scaledImage.height
         let dithered = floydSteinbergDither(grayscale, width: targetWidth, height: height)
@@ -81,36 +80,6 @@ public struct LabelImageEncoder {
             throw Error.imageConversionFailed
         }
         return normalised
-    }
-
-    private func rotateToPortraitIfNeeded(image: CGImage) throws -> CGImage {
-        guard image.width > image.height else {
-            return image
-        }
-
-        guard
-            let context = CGContext(
-                data: nil,
-                width: image.height,
-                height: image.width,
-                bitsPerComponent: 8,
-                bytesPerRow: 0,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
-            )
-        else {
-            throw Error.bitmapContextCreationFailed
-        }
-
-        context.translateBy(x: CGFloat(image.height) / 2, y: CGFloat(image.width) / 2)
-        context.rotate(by: -.pi / 2)
-        context.translateBy(x: -CGFloat(image.width) / 2, y: -CGFloat(image.height) / 2)
-        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-
-        guard let rotated = context.makeImage() else {
-            throw Error.imageConversionFailed
-        }
-        return rotated
     }
 
     private func scale(image: CGImage, toWidth width: Int) throws -> CGImage {
