@@ -225,7 +225,7 @@ struct PhomemoPrinterCLI: ParsableCommand {
         try connection.send(payload.data)
 
         let heightDescriptor = "\(payload.pixelHeight) px transmitted (source \(payload.originalPixelHeight) px)"
-        let minimumHold: TimeInterval = 2.0
+        let holdTarget = computePostSendHold(for: payload)
         var waitElapsed: TimeInterval = 0
 
         if waitForStatus {
@@ -274,12 +274,13 @@ struct PhomemoPrinterCLI: ParsableCommand {
             )
         }
 
-        let holdRemaining = max(0, minimumHold - waitElapsed)
+        let holdRemaining = max(0, holdTarget - waitElapsed)
         if holdRemaining > 0 {
             logToStderr(
                 String(
-                    format: "Holding RFCOMM channel for %.1fs before closing.",
-                    holdRemaining
+                    format: "Holding RFCOMM channel for %.1fs more (target %.1fs).",
+                    holdRemaining,
+                    holdTarget
                 )
             )
             Thread.sleep(forTimeInterval: holdRemaining)
@@ -301,6 +302,18 @@ struct PhomemoPrinterCLI: ParsableCommand {
         let heightEstimate = Double(payload.pixelHeight) * mechanicalSlope
         let estimate = baseEstimate + heightEstimate + 2 // Add guard band.
         return max(8, estimate)
+    }
+
+    private func computePostSendHold(for payload: LabelImageEncoder.Payload) -> TimeInterval {
+        let baseHold: TimeInterval = 2.0
+        let estimatedThroughput: Double = 2800 // Bytes per second observed during sustained transfers.
+        let dataComponent = Double(payload.data.count) / estimatedThroughput
+        let mechanicalSlope: Double = 0.0025 // Seconds per pixel row while the head advances.
+        let mechanicalComponent = Double(payload.pixelHeight) * mechanicalSlope
+
+        let estimated = baseHold + max(dataComponent, mechanicalComponent)
+        let capped = min(20, estimated) // Avoid excessively long sleeps on pathological payloads.
+        return max(baseHold, capped)
     }
 }
 

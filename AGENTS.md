@@ -13,6 +13,7 @@ Deliver Phase 0 and Phase 1 from `PLAN.md`: a Swift command-line tool that encod
 - Organise code under `Sources/` and `Tests/` per SwiftPM conventions.
 - Use Swift ArgumentParser for CLI ergonomics, Swift Testing instead of XCTest for unit tests (see https://developer.apple.com/documentation/Testing/MigratingFromXCTest)
 - Prefer pure Swift dependencies; only reach for Objective-C bridges when talking to IOBluetooth.
+- SwiftPM builds/tests (`swift test`, CLI integration harnesses) are explicitly cleared to run outside the sandbox when SDK caches or Bluetooth permissions require it; request escalation up front.
 
 ## Hardware Notes
 - The printer is already paired with the host Mac; its MAC address can be viewed in System Settings → Bluetooth.

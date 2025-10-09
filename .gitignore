@@ -3,3 +3,4 @@ phomemo-tools/
 .swiftpm/
 DerivedData/
 *.xcworkspace
+tmp/
