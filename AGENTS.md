@@ -29,5 +29,6 @@ Deliver Phase 0 and Phase 1 from `PLAN.md`: a Swift command-line tool that encod
 - Update `PLAN.md` when the roadmap shifts.
 - Note any hardware quirks and manual test results in commit messages or README.
 - If you need to revisit the Python approach, document why before restoring any of the old files.
+- Run `swift test` and any Bluetooth-dependent binaries outside the Codex sandbox; request elevated execution before invoking them so the Swift toolchain can access the system SDKs and caches.
 
 You’re building the Swift version from scratch—keep commits small, test frequently, and rely on the reference repo for protocol details. Good luck!

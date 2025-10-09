@@ -262,6 +262,41 @@ public final class RFCOMMConnection {
         }
     }
 
+    public func waitForStatusBytes(
+        timeout: TimeInterval,
+        drainWindow: TimeInterval = 0.5,
+        pollInterval: TimeInterval = 0.05
+    ) -> Data? {
+        guard !closed else { return nil }
+
+        let timeoutDeadline = Date().addingTimeInterval(max(0, timeout))
+        var accumulated = Data()
+
+        while Date() < timeoutDeadline {
+            if let chunk = delegate.dequeueAllBufferedData() {
+                accumulated.append(chunk)
+                break
+            }
+
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: pollInterval))
+        }
+
+        guard !accumulated.isEmpty else {
+            return nil
+        }
+
+        let drainDeadline = Date().addingTimeInterval(max(0, drainWindow))
+        while Date() < drainDeadline {
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: pollInterval))
+            guard let chunk = delegate.dequeueAllBufferedData() else {
+                break
+            }
+            accumulated.append(chunk)
+        }
+
+        return accumulated
+    }
+
     public func close() throws {
         guard !closed else { return }
         let status = channel.close()
@@ -304,8 +339,42 @@ private func describe(_ status: IOReturn) -> String {
 
 final class RFCOMMChannelDelegateProxy: NSObject, IOBluetoothRFCOMMChannelDelegate {
     var onClosed: (() -> Void)?
+    private let bufferQueue = DispatchQueue(label: "io.codex.phomemo.rfcomm.buffer")
+    private var bufferedChunks: [Data] = []
 
     func rfcommChannelClosed(_ rfcommChannel: IOBluetoothRFCOMMChannel!) {
         onClosed?()
+    }
+
+    func rfcommChannelData(
+        _ rfcommChannel: IOBluetoothRFCOMMChannel!,
+        data dataPointer: UnsafeMutableRawPointer!,
+        length dataLength: UInt16
+    ) {
+        guard let dataPointer, dataLength > 0 else {
+            return
+        }
+
+        let chunk = Data(bytes: dataPointer, count: Int(dataLength))
+        bufferQueue.sync {
+            bufferedChunks.append(chunk)
+        }
+    }
+
+    func dequeueAllBufferedData() -> Data? {
+        bufferQueue.sync {
+            guard !bufferedChunks.isEmpty else {
+                return nil
+            }
+
+            let totalSize = bufferedChunks.reduce(0) { $0 + $1.count }
+            var merged = Data()
+            merged.reserveCapacity(totalSize)
+            for chunk in bufferedChunks {
+                merged.append(chunk)
+            }
+            bufferedChunks.removeAll(keepingCapacity: true)
+            return merged
+        }
     }
 }

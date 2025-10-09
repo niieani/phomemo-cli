@@ -83,6 +83,11 @@ struct PhomemoPrinterCLI: ParsableCommand {
     }
 
     private func send(_ data: Data, using transport: BluetoothTransport, filter: BluetoothTransport.DiscoveryFilter) throws {
+        func logToStderr(_ message: String) {
+            guard let data = (message + "\n").data(using: .utf8) else { return }
+            FileHandle.standardError.write(data)
+        }
+
         let matches = transport.pairedPrinters(matching: filter)
         guard !matches.isEmpty else {
             throw ValidationError("No paired Phomemo printers matched the selection criteria.")
@@ -99,10 +104,17 @@ struct PhomemoPrinterCLI: ParsableCommand {
         }
 
         try connection.send(data)
-        let summary = "Sent \(data.count) bytes to \(target.name) [\(target.address)]"
-        if let summaryData = (summary + "\n").data(using: .utf8) {
-            FileHandle.standardError.write(summaryData)
+
+        let statusTimeout: TimeInterval = 8
+        if let statusData = connection.waitForStatusBytes(timeout: statusTimeout) {
+            let hex = statusData.map { String(format: "%02X", $0) }.joined(separator: " ")
+            logToStderr("Received \(statusData.count) status bytes: \(hex)")
+        } else {
+            logToStderr(String(format: "No status bytes within %.1fs window", statusTimeout))
         }
+
+        let summary = "Sent \(data.count) bytes to \(target.name) [\(target.address)]"
+        logToStderr(summary)
     }
 }
 
