@@ -22,6 +22,9 @@ uvx phomemo-bt-print path/to/image.png --dry-run > output.bin
 
 ## CLI Options
 - `--device PATH` – override the serial device (default `/dev/cu.Mrin_M02`).
+- `--baudrate N` – override the serial baudrate (default 9600; usually fine).
+- `--chunk-size N` – adjust bytes per serial write chunk (advanced troubleshooting).
+- `--timeout S` – override serial timeout (seconds) before giving up on a stalled transfer.
 - `--feed-lines N` – tweak trailing feed distance after printing.
 - `--no-auto-rotate` – keep original orientation instead of rotating to portrait.
 - `--preview PATH` – save the dithered/processed bitmap used for printing.

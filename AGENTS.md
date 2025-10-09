@@ -31,6 +31,7 @@ Deliver Stage 0 of `PLAN.md`: a Python-based CLI (`phomemo_bt_print`) that strea
 3. Provide sample assets/tests (e.g., small PNG) and integrate the format checker.
 4. Document setup and usage in README/PLAN (including sandbox escape notes for real printing).
 5. Perform a manual print test to confirm end-to-end behavior.
+6. Run `uv run pytest` outside the sandbox if permission issues prevent executing it locally.
 
 ## Communication Tips
 - Surface blockers early, especially around hardware access or sandbox limitations.

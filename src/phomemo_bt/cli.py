@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import encode_file, preprocess_image
 from .encoder import EncodedLabel
-from .transport import DEFAULT_DEVICE, SerialTransport, discover_devices
+from .transport import DEFAULT_DEVICE, DEFAULT_BAUDRATE, DEFAULT_TIMEOUT, SerialTransport, discover_devices
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -25,6 +25,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-auto-rotate", action="store_true", help="Disable automatic rotation to portrait.")
     parser.add_argument("--preview", metavar="PATH", help="Save processed preview image to PATH before printing.")
     parser.add_argument("--chunk-size", type=int, default=512, help="Bytes per serial write chunk (default: 512).")
+    parser.add_argument("--timeout", type=float, default=None, help="Overall serial timeout in seconds (default 5).")
     parser.add_argument("--dry-run", action="store_true", help="Write ESC/POS data to stdout instead of the printer.")
     parser.add_argument("--list-devices", action="store_true", help="List candidate serial devices and exit.")
     return parser
@@ -71,8 +72,9 @@ def main(argv: list[str] | None = None) -> int:
 
     transport = SerialTransport(
         device=args.device,
-        baudrate=args.baudrate or DEFAULT_DEVICE_BAUDRATE,
+        baudrate=args.baudrate or DEFAULT_BAUDRATE,
         chunk_size=args.chunk_size,
+        timeout=args.timeout or DEFAULT_TIMEOUT,
     )
     try:
         transport.send(label.data)

@@ -13,7 +13,8 @@ import serial
 from serial.tools import list_ports
 
 DEFAULT_DEVICE = "/dev/cu.Mrin_M02"
-DEFAULT_BAUDRATE = 9600
+DEFAULT_BAUDRATE = 115200
+DEFAULT_TIMEOUT = 5.0
 
 
 @dataclass
@@ -49,7 +50,7 @@ class SerialTransport:
         self,
         device: str = DEFAULT_DEVICE,
         baudrate: int = DEFAULT_BAUDRATE,
-        timeout: float = 5.0,
+        timeout: float = DEFAULT_TIMEOUT,
         chunk_size: int = 512,
         exclusive: bool = False,
     ):
@@ -62,24 +63,34 @@ class SerialTransport:
     def send(self, payload: bytes) -> None:
         """Write the entire payload to the serial device."""
         try:
+            deadline = time.monotonic() + self.timeout
+            deadline = time.monotonic() + self.timeout
             with serial.Serial(
                 self.device,
                 self.baudrate,
-                timeout=self.timeout,
-                write_timeout=None,
+                timeout=1.0,
+                write_timeout=1.0,
                 exclusive=self.exclusive,
             ) as port:
                 # explicitly assert DTR to keep the session alive when using Bluetooth serial adapters
                 port.dtr = True
                 port.reset_output_buffer()
                 total_written = 0
-                for offset in range(0, len(payload), self.chunk_size):
+                offset = 0
+                while offset < len(payload):
                     chunk = payload[offset : offset + self.chunk_size]
-                    written = port.write(chunk)
+                    try:
+                        written = port.write(chunk)
+                    except serial.SerialTimeoutException as exc:
+                        raise TimeoutError(f"Serial write timed out on {self.device}") from exc
+                    if written == 0:
+                        raise TimeoutError(f"No progress writing to {self.device}; chunk stalled.")
                     total_written += written
-                    port.flush()
+                    offset += written
                     # Small pacing delay so the Bluetooth link can keep up.
                     time.sleep(0.02)
+                    if time.monotonic() > deadline:
+                        raise TimeoutError(f"Timed out sending data to {self.device}.")
                 if total_written != len(payload):
                     raise IOError(f"Short write: expected {len(payload)} bytes, wrote {total_written}")
                 # Attempt to drain printer status without blocking indefinitely.
