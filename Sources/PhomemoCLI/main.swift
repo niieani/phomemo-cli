@@ -121,8 +121,8 @@ struct PhomemoPrinterCLI: ParsableCommand {
             let renderer = LabelTextRenderer(targetWidth: encoder.targetWidth)
             do {
                 let rendered = try renderer.render(text: text)
-                let flipped = try flipForPrinter(rendered)
-                return try encoder.encodePayload(image: flipped, autoRotate: false)
+                let adjusted = try adjustRenderedTextForPrinter(rendered)
+                return try encoder.encodePayload(image: adjusted, autoRotate: false)
             } catch let error as LabelTextRenderer.Error {
                 switch error {
                 case .emptyText:
@@ -323,7 +323,44 @@ private extension Array {
     }
 }
 
-private func flipForPrinter(_ image: CGImage) throws -> CGImage {
+private func adjustRenderedTextForPrinter(_ image: CGImage) throws -> CGImage {
+    let mirrored = try mirrorHorizontally(image)
+    return try rotate180(mirrored)
+}
+
+private func mirrorHorizontally(_ image: CGImage) throws -> CGImage {
+    guard let context = makeContext(matching: image) else {
+        throw ValidationError("Unable to prepare mirrored context for rendered text.")
+    }
+
+    context.translateBy(x: CGFloat(image.width), y: 0)
+    context.scaleBy(x: -1, y: 1)
+    context.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(image.width), height: CGFloat(image.height)))
+
+    guard let mirrored = context.makeImage() else {
+        throw ValidationError("Failed to mirror rendered text image.")
+    }
+
+    return mirrored
+}
+
+private func rotate180(_ image: CGImage) throws -> CGImage {
+    guard let context = makeContext(matching: image) else {
+        throw ValidationError("Unable to prepare rotation context for rendered text.")
+    }
+
+    context.translateBy(x: CGFloat(image.width), y: CGFloat(image.height))
+    context.rotate(by: .pi)
+    context.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(image.width), height: CGFloat(image.height)))
+
+    guard let rotated = context.makeImage() else {
+        throw ValidationError("Failed to rotate rendered text image.")
+    }
+
+    return rotated
+}
+
+private func makeContext(matching image: CGImage) -> CGContext? {
     let width = image.width
     let height = image.height
     let colorSpace = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
@@ -335,29 +372,15 @@ private func flipForPrinter(_ image: CGImage) throws -> CGImage {
         bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
     }
 
-    guard
-        let context = CGContext(
-            data: nil,
-            width: width,
-            height: height,
-            bitsPerComponent: image.bitsPerComponent,
-            bytesPerRow: 0,
-            space: colorSpace,
-            bitmapInfo: bitmapInfo
-        )
-    else {
-        throw ValidationError("Unable to prepare mirrored context for rendered text.")
-    }
-
-    let transform = CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: CGFloat(width), ty: 0)
-    context.concatenate(transform)
-    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-
-    guard let flipped = context.makeImage() else {
-        throw ValidationError("Failed to mirror rendered text image.")
-    }
-
-    return flipped
+    return CGContext(
+        data: nil,
+        width: width,
+        height: height,
+        bitsPerComponent: image.bitsPerComponent,
+        bytesPerRow: 0,
+        space: colorSpace,
+        bitmapInfo: bitmapInfo
+    )
 }
 
 private enum InputContent {
