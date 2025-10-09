@@ -204,4 +204,98 @@ struct LabelTextRendererTests {
         #expect(columnContainsInk(0))
         #expect(columnContainsInk(image.width - 1))
     }
+
+    @Test("Horizontal margin preserves blank columns on both sides")
+    func horizontalMarginIsApplied() throws {
+        let requestedMargin: CGFloat = 24
+        let renderer = LabelTextRenderer(horizontalMargin: requestedMargin)
+        let image = try renderer.render(text: "Margin probe")
+
+        guard
+            let dataProvider = image.dataProvider,
+            let buffer = CFDataGetBytePtr(dataProvider.data)
+        else {
+            Issue.record("Failed to access rendered pixel buffer")
+            return
+        }
+
+        let bytesPerPixel = image.bitsPerPixel / 8
+        let bytesPerRow = image.bytesPerRow
+
+        func blankColumnsLeading(from start: Int, step: Int) -> Int {
+            var count = 0
+            var column = start
+            while column >= 0 && column < image.width {
+                var hasInk = false
+                for y in 0..<image.height {
+                    let offset = y * bytesPerRow + column * bytesPerPixel
+                    if buffer[offset] <= 250 || buffer[offset + 1] <= 250 || buffer[offset + 2] <= 250 {
+                        hasInk = true
+                        break
+                    }
+                }
+
+                if hasInk {
+                    break
+                }
+
+                count += 1
+                column += step
+            }
+            return count
+        }
+
+        let leadingBlank = blankColumnsLeading(from: 0, step: 1)
+        let trailingBlank = blankColumnsLeading(from: image.width - 1, step: -1)
+        let expectedMargin = Int(round(requestedMargin * renderer.renderScale))
+
+        #expect(leadingBlank >= expectedMargin)
+        #expect(trailingBlank >= expectedMargin)
+        #expect(abs(leadingBlank - trailingBlank) <= 10)
+    }
+
+    @Test("Center alignment keeps symmetric whitespace")
+    func centerAlignmentKeepsSymmetry() throws {
+        let renderer = LabelTextRenderer(horizontalMargin: 16, alignment: .center)
+        let image = try renderer.render(text: "Centered text")
+
+        guard
+            let dataProvider = image.dataProvider,
+            let buffer = CFDataGetBytePtr(dataProvider.data)
+        else {
+            Issue.record("Failed to access rendered pixel buffer")
+            return
+        }
+
+        let bytesPerPixel = image.bitsPerPixel / 8
+        let bytesPerRow = image.bytesPerRow
+
+        func blankColumnsLeading(from start: Int, step: Int) -> Int {
+            var count = 0
+            var column = start
+            while column >= 0 && column < image.width {
+                var hasInk = false
+                for y in 0..<image.height {
+                    let offset = y * bytesPerRow + column * bytesPerPixel
+                    if buffer[offset] <= 250 || buffer[offset + 1] <= 250 || buffer[offset + 2] <= 250 {
+                        hasInk = true
+                        break
+                    }
+                }
+
+                if hasInk {
+                    break
+                }
+
+                count += 1
+                column += step
+            }
+            return count
+        }
+
+        let leadingBlank = blankColumnsLeading(from: 0, step: 1)
+        let trailingBlank = blankColumnsLeading(from: image.width - 1, step: -1)
+
+        #expect(abs(leadingBlank - trailingBlank) <= 3)
+    }
 }

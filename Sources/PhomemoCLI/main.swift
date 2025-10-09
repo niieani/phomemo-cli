@@ -10,6 +10,27 @@ struct PhomemoPrinterCLI: ParsableCommand {
         abstract: "Encode images for Phomemo M02 printers and output ESC/POS raster bytes."
     )
 
+    enum AlignmentOption: String, ExpressibleByArgument {
+        case left
+        case center
+        case right
+
+        init?(argument: String) {
+            self.init(rawValue: argument.lowercased())
+        }
+
+        var rendererValue: LabelTextRenderer.TextAlignment {
+            switch self {
+            case .left:
+                return .left
+            case .center:
+                return .center
+            case .right:
+                return .right
+            }
+        }
+    }
+
     @Argument(help: "Path to the image file to encode.", completion: .file())
     var inputPath: String?
 
@@ -34,6 +55,18 @@ struct PhomemoPrinterCLI: ParsableCommand {
         completion: .file()
     )
     var textFile: String?
+
+    @Option(
+        name: .customLong("text-margin"),
+        help: "Symmetrical left/right margin in printer dots (203 dpi ≈0.125 mm per dot). Default 10."
+    )
+    var textMargin: Double = 10
+
+    @Option(
+        name: .customLong("text-align"),
+        help: "Alignment for multi-line text (left, center, right). Default center."
+    )
+    var textAlign: AlignmentOption = .center
 
     @Flag(name: [.short, .customLong("list")], help: "List paired Phomemo printers and exit.")
     var listPrinters = false
@@ -118,7 +151,14 @@ struct PhomemoPrinterCLI: ParsableCommand {
         case let .image(url):
             return try encoder.encodePayload(imageAt: url)
         case let .text(text):
-            let renderer = LabelTextRenderer(targetWidth: encoder.targetWidth)
+            if textMargin < 0 {
+                throw ValidationError("--text-margin must be zero or positive.")
+            }
+            let renderer = LabelTextRenderer(
+                targetWidth: encoder.targetWidth,
+                horizontalMargin: CGFloat(textMargin),
+                alignment: textAlign.rendererValue
+            )
             do {
                 let rendered = try renderer.render(text: text)
                 let adjusted = try adjustRenderedTextForPrinter(rendered)

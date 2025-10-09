@@ -8,6 +8,32 @@ public struct LabelTextRenderer {
         case contextCreationFailed
     }
 
+    public enum TextAlignment {
+        case left
+        case center
+        case right
+
+        fileprivate var paragraphAlignment: NSTextAlignment {
+            switch self {
+            case .left:
+                return .left
+            case .center:
+                return .center
+            case .right:
+                return .right
+            }
+        }
+
+        fileprivate func shouldTrimHorizontally(margin: Int) -> Bool {
+            switch self {
+            case .left:
+                return margin == 0
+            case .center, .right:
+                return false
+            }
+        }
+    }
+
     public let targetWidth: Int
     public let renderScale: CGFloat
     public let horizontalPadding: CGFloat
@@ -15,6 +41,10 @@ public struct LabelTextRenderer {
     public let baseFontSize: CGFloat
     public let maxFontSize: CGFloat
     public let minFontSize: CGFloat
+    public let alignment: TextAlignment
+    public let horizontalMargin: CGFloat
+
+    private let horizontalMarginPixels: Int
 
     public init(
         targetWidth: Int = 384,
@@ -23,12 +53,15 @@ public struct LabelTextRenderer {
         verticalPadding: CGFloat = 12,
         baseFontSize: CGFloat = 160,
         maxFontSize: CGFloat = 420,
-        minFontSize: CGFloat = 12
+        minFontSize: CGFloat = 12,
+        horizontalMargin: CGFloat = 0,
+        alignment: TextAlignment = .left
     ) {
         precondition(targetWidth > 0, "Target width must be positive.")
         precondition(renderScale >= 1.0, "Render scale must be at least 1.")
         precondition(horizontalPadding >= 0 && verticalPadding >= 0, "Padding cannot be negative.")
         precondition(baseFontSize > 0 && maxFontSize >= baseFontSize, "Font sizes must be positive and non-decreasing.")
+        precondition(horizontalMargin >= 0, "Horizontal margin cannot be negative.")
 
         self.targetWidth = targetWidth
         self.renderScale = renderScale
@@ -37,6 +70,11 @@ public struct LabelTextRenderer {
         self.baseFontSize = baseFontSize
         self.maxFontSize = maxFontSize
         self.minFontSize = minFontSize
+        self.alignment = alignment
+        self.horizontalMargin = horizontalMargin
+
+        let scaledMargin = max(0, Int(round(horizontalMargin * renderScale)))
+        self.horizontalMarginPixels = scaledMargin
     }
 
     /// Renders the provided text into a high-resolution CGImage suitable for encoding.
@@ -47,13 +85,14 @@ public struct LabelTextRenderer {
         }
 
         let renderWidth = CGFloat(targetWidth) * renderScale
-        let availableWidth = max(1, renderWidth - horizontalPadding * 2)
+        let marginOffset = CGFloat(horizontalMarginPixels) * 2
+        let availableWidth = max(1, renderWidth - horizontalPadding * 2 - marginOffset)
 
         let fontSize = try computeFontSize(for: normalisedText, availableWidth: availableWidth)
         let font = NSFont.systemFont(ofSize: fontSize, weight: .regular)
 
         let paragraphStyle = NSMutableParagraphStyle()
-        paragraphStyle.alignment = .left
+        paragraphStyle.alignment = alignment.paragraphAlignment
         paragraphStyle.lineBreakMode = .byWordWrapping
 
         let attributed = NSMutableAttributedString(string: normalisedText)
@@ -109,7 +148,7 @@ public struct LabelTextRenderer {
         context.scaleBy(x: 1, y: -1)
 
         let textRect = CGRect(
-            x: horizontalPadding,
+            x: horizontalPadding + CGFloat(horizontalMarginPixels),
             y: verticalPadding,
             width: availableWidth,
             height: CGFloat(renderHeight) - verticalPadding * 2
@@ -129,7 +168,11 @@ public struct LabelTextRenderer {
             throw Error.contextCreationFailed
         }
 
-        return trimWhitespace(from: image)
+        let trimmed = trimWhitespace(
+            from: image,
+            trimHorizontally: alignment.shouldTrimHorizontally(margin: horizontalMarginPixels)
+        )
+        return trimmed
     }
 
     // MARK: - Helpers
@@ -161,7 +204,7 @@ public struct LabelTextRenderer {
         return result
     }
 
-    private func trimWhitespace(from image: CGImage) -> CGImage {
+    private func trimWhitespace(from image: CGImage, trimHorizontally: Bool) -> CGImage {
         guard
             let provider = image.dataProvider,
             let data = provider.data,
@@ -216,7 +259,20 @@ public struct LabelTextRenderer {
             return image
         }
 
-        let cropWidth = maxX - minX + 1
+        let cropMinX: Int
+        let cropMaxX: Int
+
+        if trimHorizontally {
+            cropMinX = minX
+            cropMaxX = maxX
+        } else {
+            let leftBoundary = max(0, Int(floor(horizontalPadding)))
+            let rightBoundary = min(width - 1, Int(ceil(CGFloat(width) - horizontalPadding)) - 1)
+            cropMinX = min(leftBoundary, rightBoundary)
+            cropMaxX = max(leftBoundary, rightBoundary)
+        }
+
+        let cropWidth = max(cropMaxX - cropMinX + 1, 1)
         let cropHeight = maxY - minY + 1
         let croppedBytesPerRow = cropWidth * bytesPerPixel
 
@@ -228,7 +284,7 @@ public struct LabelTextRenderer {
 
             for row in 0..<cropHeight {
                 let sourceY = minY + row
-                let sourceOffset = sourceY * bytesPerRow + minX * bytesPerPixel
+                let sourceOffset = sourceY * bytesPerRow + cropMinX * bytesPerPixel
                 let destinationOffset = row * croppedBytesPerRow
                 let destination = destBase.advanced(by: destinationOffset)
                 let source = buffer.advanced(by: sourceOffset)
@@ -261,4 +317,5 @@ public struct LabelTextRenderer {
 
         return cropped
     }
+
 }
