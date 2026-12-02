@@ -6,12 +6,14 @@
 - Use a .gitignored `tmp` directory instead of `/tmp` for temporary files. 
 
 ## Current Mission
-Deliver Phase 0 and Phase 1 from `PLAN.md`: a Swift command-line tool that encodes images into the ESC/POS raster format and prints them to a paired Phomemo M02 via IOBluetooth RFCOMM.
+`Phomemo Printer.app` owns Bluetooth and serves print jobs over a Unix socket; the `phomemo-printer` CLI talks to it (client mode) or to the printer directly (`--direct`). See README "How it works" and `PLAN.md`.
 
 ## Tooling Expectations
 - Use Swift 5.9+ (Xcode 15+) with Swift Package Manager. Target macOS Sonoma for Bluetooth APIs.
 - Organise code under `Sources/` and `Tests/` per SwiftPM conventions.
-- Use Swift ArgumentParser for CLI ergonomics, Swift Testing instead of XCTest for unit tests (see https://developer.apple.com/documentation/Testing/MigratingFromXCTest)
+- Use Swift ArgumentParser for CLI ergonomics, Swift Testing (bundled with the toolchain) instead of XCTest for unit tests.
+- Rendering/encoding/protocol logic belongs in `PhomemoCore` and is shared by both modes; IOBluetooth stays in `PhomemoBluetooth`, socket/service code in `PhomemoService`.
+- Releases: push a `v*` tag; `scripts/package-macos-app.sh` holds the build/sign/notarize steps used by `.github/workflows/release.yml`.
 - Prefer pure Swift dependencies; only reach for Objective-C bridges when talking to IOBluetooth.
 - SwiftPM builds/tests (`swift test`, CLI integration harnesses) are explicitly cleared to run outside the sandbox when SDK caches or Bluetooth permissions require it; request escalation up front.
 
