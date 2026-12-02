@@ -17,7 +17,7 @@ struct LabelTextRendererTests {
         let payload = try encoder.encodePayload(image: image, autoRotate: false)
 
         #expect(payload.pixelWidth == 384)
-        #expect(payload.pixelHeight == payload.originalPixelHeight + 1)
+        #expect(payload.pixelHeight == payload.originalPixelHeight + LabelImageEncoder.leadInRows + 1)
         #expect(payload.data.count > 0)
     }
 

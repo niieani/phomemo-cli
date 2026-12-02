@@ -52,7 +52,7 @@ struct LabelImageEncoderTests {
         let expected = try Data(contentsOf: expectedURL)
 
         #expect(payload.pixelWidth == 384)
-        #expect(payload.pixelHeight == 2)
+        #expect(payload.pixelHeight == LabelImageEncoder.leadInRows + 2)
         #expect(payload.originalPixelHeight == 1)
         #expect(payload.data == expected)
     }
@@ -69,10 +69,10 @@ struct LabelImageEncoderTests {
         let zoomPayload = try zoomEncoder.encodePayload(imageAt: imageURL)
 
         #expect(defaultPayload.pixelWidth == 128)
-        #expect(defaultPayload.pixelHeight == 5)
+        #expect(defaultPayload.pixelHeight == LabelImageEncoder.leadInRows + 5)
         #expect(defaultPayload.originalPixelHeight == 4)
         #expect(zoomPayload.pixelWidth == 384)
-        #expect(zoomPayload.pixelHeight == 13)
+        #expect(zoomPayload.pixelHeight == LabelImageEncoder.leadInRows + 13)
         #expect(zoomPayload.originalPixelHeight == 12)
         #expect(zoomPayload.data.count > defaultPayload.data.count)
     }
@@ -186,6 +186,17 @@ struct LabelComposerTests {
         let escD = Data([0x1b, 0x64])
         #expect(fed.data.range(of: escD) == nil)
         #expect(flush.data.range(of: escD) == nil)
+    }
+
+    @Test("Every label starts with blank lead-in rows: the M02 prints its first row faintly")
+    func leadInRows() throws {
+        let payload = try LabelComposer().compose(.text(TextLabel(text: "f9")), feed: PaperFeed(dots: 0))
+        let bytesPerLine = payload.pixelWidth / 8
+        let raster = payload.data.dropFirst(9 + 8)
+        let lead = raster.prefix(bytesPerLine * LabelImageEncoder.leadInRows)
+        #expect(LabelImageEncoder.leadInRows == 2)
+        #expect(lead.allSatisfy { $0 == 0 })
+        #expect(raster.dropFirst(bytesPerLine * LabelImageEncoder.leadInRows).prefix(bytesPerLine * 4).contains { $0 != 0 })
     }
 
     @Test("Paper feed converts from millimetres at 8 dots per mm and rejects nonsense")

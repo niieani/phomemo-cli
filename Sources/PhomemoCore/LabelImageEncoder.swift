@@ -17,6 +17,9 @@ public struct LabelImageEncoder: Sendable {
     /// Blank rows appended after the content.
     public let feed: PaperFeed
     private let maxBlockLines = 256
+    /// Blank rows before the content. The M02 prints a job's first row faintly or not at
+    /// all (measured on 2026-12-01), which shaved the tops off glyphs cropped to their ink.
+    public static let leadInRows = 2
 
     public init(targetWidth: Int = 384, zoomToFit: Bool = false, feed: PaperFeed = PaperFeed(dots: 0)) {
         precondition(targetWidth % 8 == 0, "Target width must be a multiple of 8")
@@ -128,8 +131,10 @@ public struct LabelImageEncoder: Sendable {
         let dithered = floydSteinbergDither(grayscale, width: width, height: originalHeight)
         let flushed = appendTrailingBlankRow(to: dithered, width: width, height: originalHeight)
         let padded = (
-            pixels: flushed.pixels + repeatElement(UInt8(255), count: width * feed.dots),
-            height: flushed.height + feed.dots
+            pixels: Array(repeating: UInt8(255), count: width * Self.leadInRows)
+                + flushed.pixels
+                + repeatElement(UInt8(255), count: width * feed.dots),
+            height: Self.leadInRows + flushed.height + feed.dots
         )
         let rasterBytes = packBits(from: padded.pixels, width: width, height: padded.height)
         let data = assembleEscPosPayload(from: rasterBytes, width: width, height: padded.height)
