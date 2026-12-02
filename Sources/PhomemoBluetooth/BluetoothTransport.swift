@@ -53,7 +53,7 @@ struct BluetoothTransport {
         let tried = candidates.map(String.init).joined(separator: ", ")
         throw PrintFailure(
             .connectionFailed,
-            "Unable to open an RFCOMM channel to \(printer.name) [\(printer.address)] (IOReturn \(describe(lastStatus)); channels tried: \(tried)). Make sure the printer is on and not connected to another device."
+            "Unable to open an RFCOMM channel to \(printer.name) [\(printer.address)] (IOReturn \(describe(lastStatus)); channels tried: \(tried)). Make sure the printer is on and not connected to another device or app, such as the Phomemo Printer service when using --direct."
         )
     }
 

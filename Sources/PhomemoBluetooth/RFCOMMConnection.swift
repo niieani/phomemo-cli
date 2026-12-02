@@ -67,10 +67,14 @@ final class RFCOMMConnection {
         }
     }
 
+    /// Closes the channel and the baseband link under it. A link left open keeps the printer
+    /// bound to this process, and other processes then fail to open a channel (IOReturn 0xE00002BC).
     func close() {
         guard !closedLocally else { return }
         closedLocally = true
+        let device = channel.getDevice()
         _ = channel.close()
+        _ = device?.closeConnection()
     }
 }
 
