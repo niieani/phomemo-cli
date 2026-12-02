@@ -2,6 +2,9 @@ import Darwin
 import Foundation
 
 /// Minimal POSIX Unix-domain stream socket with deadline-bounded IO.
+///
+/// Connected and accepted descriptors are nonblocking: `poll` only says that *some* buffer space
+/// or data is available, so a blocking `write` of a large payload could outlive its deadline.
 final class UnixSocket: @unchecked Sendable {
     enum SocketError: Error, CustomStringConvertible {
         case system(operation: String, errno: Int32)
@@ -54,6 +57,7 @@ final class UnixSocket: @unchecked Sendable {
             }
         }
         guard result == 0 else { throw .system(operation: "connect", errno: errno) }
+        try socket.setNonblocking()
         return socket
     }
 
@@ -87,9 +91,14 @@ final class UnixSocket: @unchecked Sendable {
             if client >= 0 {
                 let socket = UnixSocket(descriptor: client)
                 socket.disableSigpipe()
+                try socket.setNonblocking()
                 return socket
             }
-            if errno != EINTR { throw .system(operation: "accept", errno: errno) }
+            switch errno {
+            case EINTR: continue
+            case EAGAIN, ECONNABORTED: return nil // the peer gave up between poll and accept
+            default: throw .system(operation: "accept", errno: errno)
+            }
         }
     }
 
@@ -107,6 +116,7 @@ final class UnixSocket: @unchecked Sendable {
 
     // MARK: - IO
 
+    /// Writes everything or throws; partial writes and `EAGAIN` go back to `poll` until `deadline`.
     func writeAll(_ data: Data, deadline: Date) throws(SocketError) {
         let bytes = [UInt8](data)
         var offset = 0
@@ -164,6 +174,13 @@ final class UnixSocket: @unchecked Sendable {
         let socket = UnixSocket(descriptor: descriptor)
         socket.disableSigpipe()
         return socket
+    }
+
+    private func setNonblocking() throws(SocketError) {
+        let flags = fcntl(descriptor, F_GETFL)
+        guard flags >= 0, fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0 else {
+            throw .system(operation: "fcntl(O_NONBLOCK)", errno: errno)
+        }
     }
 
     private func disableSigpipe() {

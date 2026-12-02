@@ -42,11 +42,11 @@ final class ServiceHarness: @unchecked Sendable {
     let printer = FakePrinter()
     let queue = PrintJobQueue(idleInterval: 0.05, stallExplanation: { "Test stall." })
     let server: ServiceServer
-    private let directory: URL
+    private let directory: TestSocketDirectory
 
     init() throws {
-        directory = URL(filePath: "/tmp", directoryHint: .isDirectory).appending(path: "phm-\(UUID().uuidString.prefix(8))")
-        endpoint = ServiceEndpoint(socketPath: directory.appending(path: "service.sock").path(percentEncoded: false))
+        directory = try TestSocketDirectory()
+        endpoint = ServiceEndpoint(socketPath: directory.socketPath())
         let service = PrintService(queue: queue) { [endpoint] in
             ServiceStatus(version: "test", bluetoothAuthorization: "allowed", pendingJobs: 0, socketPath: endpoint.socketPath)
         }
@@ -63,7 +63,7 @@ final class ServiceHarness: @unchecked Sendable {
     deinit {
         queue.stop()
         server.stop()
-        try? FileManager.default.removeItem(at: directory)
+        directory.remove()
     }
 }
 
@@ -157,8 +157,10 @@ struct ServiceTests {
     }
 
     @Test("An unreachable service is an error naming the fix, not a hang")
-    func serviceUnavailable() {
-        let client = ServiceClient(endpoint: ServiceEndpoint(socketPath: "/tmp/phm-missing-\(UUID().uuidString.prefix(8)).sock"), timeout: 5)
+    func serviceUnavailable() throws {
+        let directory = try TestSocketDirectory()
+        defer { directory.remove() }
+        let client = ServiceClient(endpoint: ServiceEndpoint(socketPath: directory.socketPath("missing")), timeout: 5)
         do {
             _ = try client.status()
             Issue.record("Expected a failure")
