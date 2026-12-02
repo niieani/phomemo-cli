@@ -32,6 +32,7 @@ struct BluetoothTransport {
             throw PrintFailure(.connectionFailed, "The Bluetooth device \(printer.address) is no longer paired or reachable.")
         }
 
+        let linkWasOpen = device.isConnected()
         try ensureBasebandConnection(to: device, printer: printer)
 
         let candidates = channelCandidates(for: device)
@@ -41,7 +42,7 @@ struct BluetoothTransport {
             var channel: IOBluetoothRFCOMMChannel?
             let status = device.openRFCOMMChannelSync(&channel, withChannelID: channelID, delegate: delegate)
             if status == kIOReturnSuccess, let channel {
-                return RFCOMMConnection(channel: channel, delegate: delegate)
+                return RFCOMMConnection(channel: channel, delegate: delegate, device: device)
             }
             lastStatus = status
             if status == kIOReturnTimeout {
@@ -50,6 +51,11 @@ struct BluetoothTransport {
             }
         }
 
+        // No channel: release the link this attempt opened, or this process keeps holding the
+        // printer and every other process fails to open a channel (IOReturn 0xE00002BC).
+        if !linkWasOpen {
+            _ = device.closeConnection()
+        }
         let tried = candidates.map(String.init).joined(separator: ", ")
         throw PrintFailure(
             .connectionFailed,
