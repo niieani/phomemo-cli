@@ -140,16 +140,3 @@ public struct PrintStatusMonitor: Sendable {
         }.first
     }
 }
-
-/// Read-only status queries (`1F 11 NN`). Opcodes above 0x14 have bricked
-/// M02-family printers, so only these known-safe queries exist.
-public enum PrinterStatusQuery: UInt8, CaseIterable, Sendable {
-    case paper = 0x11
-    case cover = 0x12
-    case temperature = 0x13
-
-    public var command: [UInt8] { [0x1F, 0x11, rawValue] }
-
-    /// The queries sent before a job so known faults fail fast instead of wasting a label.
-    public static let preflight: [PrinterStatusQuery] = [.paper, .cover, .temperature]
-}

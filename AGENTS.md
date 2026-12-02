@@ -3,13 +3,13 @@
 ## Context & History
 - `phomemo-tools/` contains the original reverse-engineered Linux tooling. Keep it as read-only reference.
 - A Python/pyserial attempt lived briefly in this repo. It stalled because macOS lacks working RFCOMM support in Python (no `AF_BLUETOOTH` sockets, PyBluez builds fail, serial `/dev/cu.*` links hang). We removed that prototype and are rebooting the effort in Swift.
-- Use a .gitignored `tmp` directory instead of `/tmp` for temporary files. 
+- Use a .gitignored `tmp` directory instead of `/tmp` for temporary files. Test sockets live there too (`tmp/s<id>/s`); Unix socket paths max out at 103 bytes, so a checkout path longer than 89 characters fails those tests with `pathTooLong`.
 
 ## Current Mission
 `Phomemo Printer.app` owns Bluetooth and serves print jobs over a Unix socket; the `phomemo-printer` CLI talks to it (client mode) or to the printer directly (`--direct`). See README "How it works" and `PLAN.md`.
 
 ## Tooling Expectations
-- Use Swift 5.9+ (Xcode 15+) with Swift Package Manager. Target macOS Sonoma for Bluetooth APIs.
+- Use Swift 6 (Xcode 26) with Swift Package Manager. Target macOS 15 Sequoia or later (`Package.swift`, the app's `LSMinimumSystemVersion`, the cask's `depends_on`); no support for older macOS. Raise it freely, keeping all three in step.
 - Organise code under `Sources/` and `Tests/` per SwiftPM conventions.
 - Use Swift ArgumentParser for CLI ergonomics, Swift Testing (bundled with the toolchain) instead of XCTest for unit tests.
 - Rendering/encoding/protocol logic belongs in `PhomemoCore` and is shared by both modes; IOBluetooth stays in `PhomemoBluetooth`, socket/service code in `PhomemoService`.

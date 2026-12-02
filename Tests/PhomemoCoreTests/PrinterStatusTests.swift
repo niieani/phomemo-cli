@@ -84,14 +84,6 @@ struct PrintStatusMonitorTests {
         #expect(monitor.batteryPercent == 80)
         #expect(monitor.rawBytes.count == 12)
     }
-
-    @Test("Preflight queries stay within the opcodes known to be safe")
-    func safeQueries() {
-        for query in PrinterStatusQuery.allCases {
-            #expect(query.command[0...1] == [0x1F, 0x11])
-            #expect(query.rawValue <= 0x14)
-        }
-    }
 }
 
 @Suite("PrintTiming")

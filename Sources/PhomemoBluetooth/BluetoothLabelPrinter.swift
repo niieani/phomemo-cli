@@ -6,7 +6,10 @@ import PhomemoCore
 ///
 /// Adds the behaviour the raw transport lacks: retries for the timeout an idle printer
 /// returns on the first connection attempt, an optional warm connection reused across
-/// jobs, a status preflight, and decoding of the printer's status stream into errors.
+/// jobs, and decoding of the printer's status stream into errors.
+///
+/// There is no status preflight: the M02 (firmware 1.0.6) does not answer the `1F 11 NN`
+/// queries, and the job's own status stream reports paper, cover and heat faults.
 ///
 /// Single-thread use only, from a thread whose run loop the calls may pump.
 public final class BluetoothLabelPrinter: LabelPrinter {
@@ -17,8 +20,6 @@ public final class BluetoothLabelPrinter: LabelPrinter {
         public var keepWarmFor: TimeInterval?
         public var connectAttempts: Int
         public var retryDelay: TimeInterval
-        /// How long to wait for answers to the paper/cover/temperature queries before printing.
-        public var preflightTimeout: TimeInterval
         public var log: @Sendable (String) -> Void
 
         public init(
@@ -26,14 +27,12 @@ public final class BluetoothLabelPrinter: LabelPrinter {
             keepWarmFor: TimeInterval? = nil,
             connectAttempts: Int = 3,
             retryDelay: TimeInterval = 1.5,
-            preflightTimeout: TimeInterval = 1.0,
             log: @escaping @Sendable (String) -> Void = { _ in }
         ) {
             self.permissionSubject = permissionSubject
             self.keepWarmFor = keepWarmFor
             self.connectAttempts = connectAttempts
             self.retryDelay = retryDelay
-            self.preflightTimeout = preflightTimeout
             self.log = log
         }
     }
@@ -146,31 +145,23 @@ public final class BluetoothLabelPrinter: LabelPrinter {
         warm = nil
     }
 
-    /// Gets a connection, runs the preflight and writes the payload.
+    /// Gets a connection and writes the payload.
     ///
-    /// The preflight queries are the first bytes written, so they double as a liveness check: when they
-    /// fail on a warm channel that died while idle, nothing reached the printer and one reconnect is safe.
-    /// A failure while writing the label itself is never retried, so a label cannot print twice.
+    /// A warm channel can die while idle and still look open. Its first write then fails before any
+    /// byte reaches the printer, so one reconnect is safe. A failure after bytes went out is never
+    /// retried, so a label cannot print twice.
     private func transmit(_ payload: LabelImageEncoder.Payload, to printer: PrinterDescriptor) throws(PrintFailure) -> RFCOMMConnection {
         let acquired = try connection(to: printer)
         var connection = acquired.connection
-        if let error = sendStatusQueries(over: connection) {
+        var failure = write(payload, over: connection)
+        if let error = failure, acquired.reused, error.bytesWritten == 0 {
             dropConnection()
             connection.close()
-            guard acquired.reused else {
-                throw PrintFailure(.transferFailed, "Could not query \(printer.name) before printing (IOReturn \(describe(error.status))).")
-            }
             configuration.log("Warm connection was stale (IOReturn \(describe(error.status))); reconnecting.")
             connection = try openWithRetry(to: printer)
-            if let error = sendStatusQueries(over: connection) {
-                connection.close()
-                throw PrintFailure(.transferFailed, "Could not query \(printer.name) before printing (IOReturn \(describe(error.status))).")
-            }
+            failure = write(payload, over: connection)
         }
-        try preflight(connection)
-        do throws(RFCOMMConnection.WriteError) {
-            try connection.send(payload.data)
-        } catch {
+        if let error = failure {
             dropConnection()
             connection.close()
             throw PrintFailure(
@@ -181,41 +172,14 @@ public final class BluetoothLabelPrinter: LabelPrinter {
         return connection
     }
 
-    private func sendStatusQueries(over connection: RFCOMMConnection) -> RFCOMMConnection.WriteError? {
+    private func write(_ payload: LabelImageEncoder.Payload, over connection: RFCOMMConnection) -> RFCOMMConnection.WriteError? {
         _ = connection.takeReceived() // discard leftovers, e.g. a late completion from the previous job
         do throws(RFCOMMConnection.WriteError) {
-            try connection.send(Data(PrinterStatusQuery.preflight.flatMap(\.command)))
+            try connection.send(payload.data)
             return nil
         } catch {
             return error
         }
-    }
-
-    /// Waits for answers to the paper/cover/temperature queries; fails before printing on a known fault.
-    /// Printers that do not answer are not an error: the job's own status stream still reports faults.
-    private func preflight(_ connection: RFCOMMConnection) throws(PrintFailure) {
-        var monitor = PrintStatusMonitor()
-        connection.collectStatus(into: &monitor, until: Date().addingTimeInterval(configuration.preflightTimeout)) { monitor in
-            monitor.fault != nil || Self.answeredAllPreflightQueries(monitor.events)
-        }
-        if let fault = monitor.fault {
-            dropConnection()
-            connection.close()
-            throw fault
-        }
-    }
-
-    private static func answeredAllPreflightQueries(_ events: [PrinterStatusEvent]) -> Bool {
-        var paper = false, cover = false, head = false
-        for event in events {
-            switch event {
-            case .paper: paper = true
-            case .cover: cover = true
-            case .printHead: head = true
-            default: break
-            }
-        }
-        return paper && cover && head
     }
 }
 
