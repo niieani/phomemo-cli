@@ -20,6 +20,8 @@ Every print starts with about 8 mm of blank paper: the stretch between the print
 - **Sheet**: the same labels stacked down the roll as one print with dashed lines between, cut straight across with scissors (`flags(..., sheet: true)`, or `cut-sheet` for your own designs). Use it for three or more labels: it skips the 8 mm blank on each one and leaves no small pieces to tear. Sheet labels need no minimum height; one height for the whole set keeps the cuts even.
 - **Strip**: labels run down the roll, three across, one print, cut with scissors. Each label can be long, so text is bigger and detail lines fit, at about twice the paper of a sheet and more cutting. Use it when labels need detail lines, or text would be unreadably small across the paper even after shortening. Tell the user why.
 
+When the user asks to save paper, pick the layout that uses the least: a sheet over tear-offs and over a strip, shortened names over a strip. Render the candidates and compare the PNG heights when unsure.
+
 ## Steps
 
 1. **Design** a `.typ` file in a scratch folder. Import the library by absolute path, `#import "<skill dir>/typst/labels.typ": *`, then `#show: setup`. Read the reference for the label type first:
