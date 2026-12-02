@@ -23,8 +23,6 @@ Opening the app registers the bundled LaunchAgent through `SMAppService`. It the
 
 To remove the login item, run `"/Applications/Phomemo Printer.app/Contents/MacOS/PhomemoPrinterApp" --unregister`.
 
-Prereleases (`v*-rc.*`) are published on GitHub Releases but not in the tap. To install one, download the zip, move the app to `/Applications`, and open it.
-
 ## Usage
 
 ```bash
@@ -77,7 +75,7 @@ log stream --predicate 'subsystem == "dev.niieani.phomemo-printer"'
 ```bash
 swift test
 swift build && .build/debug/phomemo-printer encode --text "Hi" -o tmp/hi.bin
-scripts/package-macos-app.sh --stage build --version 0.0.0-dev --output-dir tmp/dist   # unsigned bundle
+scripts/package-macos-app.sh --stage build --output-dir tmp/dist   # unsigned bundle, version from version.txt
 ```
 
 To run the service against a scratch socket without installing anything, use `.build/debug/PhomemoPrinterApp --serve --socket tmp/s.sock`. Then point the CLI at it with `--socket tmp/s.sock`.
@@ -88,18 +86,23 @@ To run the service against a scratch socket without installing anything, use `.b
 
 ## Releasing
 
-Push a `vX.Y.Z` tag (or `vX.Y.Z-rc.N` for a prerelease). `.github/workflows/release.yml` then:
-- tests and builds a universal app;
-- signs it with Developer ID and the hardened runtime, notarizes it, staples the ticket and checks it with `spctl`;
-- publishes the zip and `checksums.txt` on the GitHub release.
+Releases are automated with [release-please](https://github.com/googleapis/release-please). Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, …) for PR titles; PRs are squash-merged.
 
-For final releases it also updates `Casks/phomemo-printer.rb` in `niieani/homebrew-tap`. Credentials come from 1Password through the `OP_SERVICE_ACCOUNT_TOKEN` secret.
+- On every push to `main`, `.github/workflows/release-please.yml` runs the tests and keeps a release PR open with the next version and `CHANGELOG.md`.
+- Merging the release PR bumps `version.txt`, tags `vX.Y.Z` and creates the GitHub release. It then calls `.github/workflows/release-publish.yml`, which:
+  - builds a universal app;
+  - signs it with Developer ID and the hardened runtime, notarizes it, staples the ticket and checks it with `spctl`;
+  - uploads the zip and `checksums.txt` to the release;
+  - updates `Casks/phomemo-printer.rb` in `niieani/homebrew-tap`.
+- To republish an existing tag, run "Publish release" by hand with that tag.
+
+`version.txt` is the only place the version lives. The packaging script copies it into the app's Info.plist, and `phomemo-printer --version` reads it from there. Credentials come from 1Password through the `OP_SERVICE_ACCOUNT_TOKEN` secret.
 
 ## Troubleshooting
 - `service_unavailable`: the login item is not running. Run `open -a "Phomemo Printer"` and check System Settings → General → Login Items. Or use `--direct`.
 - `bluetooth_unresponsive` on the first print: macOS is waiting for an answer to the Bluetooth permission prompt. Answer it on the Mac's display.
 - `bluetooth_permission_denied`: allow the app in System Settings → Privacy & Security → Bluetooth. That is "Phomemo Printer" for the service, or the launching app for `--direct`.
-- `connection_failed`: make sure the printer is on, in range, and not connected to a phone.
+- `connection_failed`: make sure the printer is on, in range, and not connected to a phone. With `--direct`, the service must not be printing at the same moment; it keeps the printer for 60 s after a job.
 
 ## Inspiration & Acknowledgements
 

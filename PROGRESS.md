@@ -33,4 +33,5 @@
 - Text orientation is now a single vertical flip, which is equivalent to the mirror plus 180° rotation tuned on hardware. A test locks that in.
 - Added status decoding (`1A 0F 0C` complete, `1A 06 88` paper out, `1A 05 99` cover open, `1A 03 A9` too hot) and a preflight of the safe `1F 11 11/12/13` queries.
 - Retries cover the IOReturn `0xE00002D6` timeout an idle printer returns on the first connection.
-- Release builds are now tag-driven (`v*`) with Developer ID signing, notarization and a Homebrew cask. They replace the per-commit "Main build" releases.
+- Releases are cut by release-please from conventional commits on `main` (`version.txt` holds the version), then signed with Developer ID, notarized and published with a Homebrew cask. They replace the per-commit "Main build" releases.
+- Hardware check on the Studio (Mr.in_M02, firmware 1.0.6): client-mode and direct-mode labels printed with `printComplete` confirmed. Found and fixed: closing only the RFCOMM channel left the baseband link owned by the service, so `--direct` failed with IOReturn 0xE00002BC until the service exited; `close()` now closes the link too.

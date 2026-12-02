@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds, signs, notarizes and archives "Phomemo Printer.app".
 #
-#   scripts/package-macos-app.sh --version 0.1.0 --output-dir dist [--stage STAGE]
+#   scripts/package-macos-app.sh --output-dir dist [--stage STAGE]
 #
+# The version comes from version.txt, which release-please maintains.
 # Stages: test, build, sign, notarize, verify, archive, all (default).
 # Signing reads MACOS_SIGN_IDENTITY; notarization also needs MACOS_NOTARY_KEY_PATH,
 # MACOS_NOTARY_KEY_ID and MACOS_NOTARY_ISSUER_ID. MACOS_SIGN_IDENTITY=- signs ad hoc
@@ -24,7 +25,6 @@ run_with_timeout() {
   /usr/bin/perl -e 'alarm shift; exec @ARGV' "$seconds" "$@"
 }
 
-version=""
 output_dir=""
 stage="all"
 sign_identity="${MACOS_SIGN_IDENTITY:-}"
@@ -34,24 +34,21 @@ notary_issuer_id="${MACOS_NOTARY_ISSUER_ID:-}"
 
 while (($#)); do
   case "$1" in
-    --version) version="${2:?missing version}"; shift 2 ;;
     --output-dir) output_dir="${2:?missing output directory}"; shift 2 ;;
     --stage) stage="${2:?missing stage}"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 
-if [[ -z "$version" || -z "$output_dir" ]]; then
-  echo "usage: $0 --version VERSION --output-dir PATH [--stage STAGE]" >&2
+if [[ -z "$output_dir" ]]; then
+  echo "usage: $0 --output-dir PATH [--stage STAGE]" >&2
   exit 2
 fi
-if [[ ! "$version" =~ ^([0-9]+\.[0-9]+\.[0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
-  echo "invalid version: $version (expected X.Y.Z or X.Y.Z-prerelease)" >&2
+version="$(tr -d '[:space:]' < "$ROOT_DIR/version.txt")"
+if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "invalid version in version.txt: $version (expected X.Y.Z)" >&2
   exit 2
 fi
-# CFBundleShortVersionString/CFBundleVersion only accept numbers; the full version
-# (with any prerelease suffix) goes into PhomemoReleaseVersion, which --version prints.
-bundle_version="${BASH_REMATCH[1]}"
 case "$stage" in
   all|test|build|sign|notarize|verify|archive) ;;
   *) echo "invalid stage: $stage" >&2; exit 2 ;;
@@ -93,9 +90,8 @@ build_bundle() {
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>$APP_NAME</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>$bundle_version</string>
-  <key>CFBundleVersion</key><string>$bundle_version</string>
-  <key>PhomemoReleaseVersion</key><string>$version</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$version</string>
   <key>LSMinimumSystemVersion</key><string>$MIN_SYSTEM_VERSION</string>
   <key>LSUIElement</key><true/>
   <key>NSBluetoothAlwaysUsageDescription</key><string>Phomemo Printer connects to your paired Phomemo label printer over Bluetooth to print labels.</string>

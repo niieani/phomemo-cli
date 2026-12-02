@@ -1,9 +1,9 @@
 import Foundation
 
 public enum PhomemoVersion {
-    /// Info.plist key holding the full release version, including prerelease suffixes
-    /// (`CFBundleShortVersionString` only allows numeric `X.Y.Z`).
-    public static let infoPlistKey = "PhomemoReleaseVersion"
+    /// Info.plist key holding the release version. The packaging script fills it from
+    /// `version.txt`, which release-please maintains.
+    public static let infoPlistKey = "CFBundleShortVersionString"
 
     /// The release version of the enclosing `Phomemo Printer.app`, or a dev marker for
     /// SwiftPM builds that run outside the bundle.

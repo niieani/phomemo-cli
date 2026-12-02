@@ -1,18 +1,24 @@
-name: Release
+name: Publish release
 
-# Pushing a v* tag builds "Phomemo Printer.app", signs it with Developer ID (hardened
-# runtime), notarizes and staples it, and publishes it on the GitHub release.
-# Final releases (vX.Y.Z) also update the cask in niieani/homebrew-tap;
-# prereleases (vX.Y.Z-rc.N) stop before that.
+# Builds "Phomemo Printer.app" for an existing vX.Y.Z release, signs it with Developer ID
+# (hardened runtime), notarizes and staples it, uploads it to the GitHub release and
+# updates the cask in niieani/homebrew-tap. release-please.yml calls this after merging
+# a release PR; run it by hand to republish a tag.
 
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_call:
+    inputs:
+      tag:
+        description: Existing v* release tag to publish
+        required: true
+        type: string
+    secrets:
+      OP_SERVICE_ACCOUNT_TOKEN:
+        required: true
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing v* tag to (re)publish
+        description: Existing v* release tag to republish
         required: true
         type: string
 
@@ -20,48 +26,59 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  group: release-publish-${{ inputs.tag }}
   cancel-in-progress: false
 
 jobs:
-  app:
-    runs-on: macos-26
-    timeout-minutes: 75
+  resolve:
+    runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.release.outputs.tag }}
       version: ${{ steps.release.outputs.version }}
-      prerelease: ${{ steps.release.outputs.prerelease }}
-      archive_name: ${{ steps.package.outputs.archive_name }}
     steps:
-      - name: Resolve release tag
+      - name: Check out release tag
+        uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+
+      - name: Validate release metadata
         id: release
         env:
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          TAG: ${{ inputs.tag }}
         run: |
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "invalid tag: $TAG" >&2; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "invalid tag: $TAG" >&2; exit 1; }
           version="${TAG#v}"
-          prerelease=false
-          [[ "$version" == *-* ]] && prerelease=true
-          {
-            echo "tag=$TAG"
-            echo "version=$version"
-            echo "prerelease=$prerelease"
-          } >> "$GITHUB_OUTPUT"
-          echo "OUTPUT_DIR=$RUNNER_TEMP/release" >> "$GITHUB_ENV"
+          file_version="$(tr -d '[:space:]' < version.txt)"
+          [[ "$version" == "$file_version" ]] || { echo "tag $TAG does not match version.txt ($file_version)" >&2; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  app:
+    needs: resolve
+    runs-on: macos-26
+    timeout-minutes: 75
+    env:
+      TAG: ${{ needs.resolve.outputs.tag }}
+      VERSION: ${{ needs.resolve.outputs.version }}
+    outputs:
+      archive_name: ${{ steps.package.outputs.archive_name }}
+    steps:
+      - name: Prepare output directory
+        run: echo "OUTPUT_DIR=$RUNNER_TEMP/release" >> "$GITHUB_ENV"
 
       - name: Check out release tag
         uses: actions/checkout@v6
         with:
-          ref: refs/tags/${{ steps.release.outputs.tag }}
+          ref: refs/tags/${{ needs.resolve.outputs.tag }}
 
       - name: Show Swift toolchain
         run: swift --version
 
       - name: Test
-        run: scripts/package-macos-app.sh --stage test --version "${{ steps.release.outputs.version }}" --output-dir "$OUTPUT_DIR"
+        run: scripts/package-macos-app.sh --stage test --output-dir "$OUTPUT_DIR"
 
       - name: Build universal app bundle
-        run: scripts/package-macos-app.sh --stage build --version "${{ steps.release.outputs.version }}" --output-dir "$OUTPUT_DIR"
+        run: scripts/package-macos-app.sh --stage build --output-dir "$OUTPUT_DIR"
 
       - name: Install 1Password CLI
         uses: 1password/install-cli-action@v2
@@ -107,40 +124,29 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Sign app bundle (Developer ID, hardened runtime)
-        run: scripts/package-macos-app.sh --stage sign --version "${{ steps.release.outputs.version }}" --output-dir "$OUTPUT_DIR"
+        run: scripts/package-macos-app.sh --stage sign --output-dir "$OUTPUT_DIR"
 
       - name: Notarize and staple
-        run: scripts/package-macos-app.sh --stage notarize --version "${{ steps.release.outputs.version }}" --output-dir "$OUTPUT_DIR"
+        run: scripts/package-macos-app.sh --stage notarize --output-dir "$OUTPUT_DIR"
 
       - name: Verify signature, ticket and Gatekeeper (spctl)
-        run: scripts/package-macos-app.sh --stage verify --version "${{ steps.release.outputs.version }}" --output-dir "$OUTPUT_DIR"
+        run: scripts/package-macos-app.sh --stage verify --output-dir "$OUTPUT_DIR"
 
       - name: Archive and checksum
         id: package
         run: |
-          archive="$(scripts/package-macos-app.sh --stage archive --version "${{ steps.release.outputs.version }}" --output-dir "$OUTPUT_DIR")"
+          archive="$(scripts/package-macos-app.sh --stage archive --output-dir "$OUTPUT_DIR")"
           cd "$(dirname "$archive")"
           shasum -a 256 "$(basename "$archive")" > checksums.txt
           shasum -a 256 -c checksums.txt
           echo "archive_name=$(basename "$archive")" >> "$GITHUB_OUTPUT"
 
-      - name: Publish GitHub release
+      - name: Upload GitHub release assets
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.release.outputs.tag }}
-          PRERELEASE: ${{ steps.release.outputs.prerelease }}
+          GH_REPO: ${{ github.repository }}
           ARCHIVE_NAME: ${{ steps.package.outputs.archive_name }}
-        run: |
-          assets=("$OUTPUT_DIR/$ARCHIVE_NAME" "$OUTPUT_DIR/checksums.txt")
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${assets[@]}" --clobber
-          else
-            flags=(--verify-tag --title "Phomemo Printer $TAG" --generate-notes)
-            if [[ "$PRERELEASE" == true ]]; then
-              flags+=(--prerelease)
-            fi
-            gh release create "$TAG" "${flags[@]}" "${assets[@]}"
-          fi
+        run: gh release upload "$TAG" "$OUTPUT_DIR/$ARCHIVE_NAME" "$OUTPUT_DIR/checksums.txt" --clobber
 
       - name: Upload release artifact
         uses: actions/upload-artifact@v4
@@ -162,17 +168,18 @@ jobs:
           fi
 
   homebrew:
-    needs: app
-    if: needs.app.outputs.prerelease == 'false'
+    needs:
+      - resolve
+      - app
     runs-on: ubuntu-latest
     env:
-      VERSION: ${{ needs.app.outputs.version }}
+      VERSION: ${{ needs.resolve.outputs.version }}
       ARCHIVE_NAME: ${{ needs.app.outputs.archive_name }}
     steps:
       - name: Check out release tag
         uses: actions/checkout@v6
         with:
-          ref: refs/tags/${{ needs.app.outputs.tag }}
+          ref: refs/tags/${{ needs.resolve.outputs.tag }}
 
       - name: Download release artifact
         uses: actions/download-artifact@v4

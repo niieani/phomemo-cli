@@ -21,9 +21,9 @@ jobs:
         run: swift --version
 
       - name: Test
-        run: scripts/package-macos-app.sh --stage test --version 0.0.0-ci --output-dir "$RUNNER_TEMP/dist"
+        run: scripts/package-macos-app.sh --stage test --output-dir "$RUNNER_TEMP/dist"
 
       - name: Build app bundle (unsigned)
         run: |
-          scripts/package-macos-app.sh --stage build --version 0.0.0-ci --output-dir "$RUNNER_TEMP/dist"
-          "$RUNNER_TEMP/dist/Phomemo Printer.app/Contents/MacOS/phomemo-printer" --version | grep -qx 0.0.0-ci
+          scripts/package-macos-app.sh --stage build --output-dir "$RUNNER_TEMP/dist"
+          "$RUNNER_TEMP/dist/Phomemo Printer.app/Contents/MacOS/phomemo-printer" --version | grep -qx "$(cat version.txt)"

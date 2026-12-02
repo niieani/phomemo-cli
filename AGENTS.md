@@ -13,7 +13,7 @@
 - Organise code under `Sources/` and `Tests/` per SwiftPM conventions.
 - Use Swift ArgumentParser for CLI ergonomics, Swift Testing (bundled with the toolchain) instead of XCTest for unit tests.
 - Rendering/encoding/protocol logic belongs in `PhomemoCore` and is shared by both modes; IOBluetooth stays in `PhomemoBluetooth`, socket/service code in `PhomemoService`.
-- Releases: push a `v*` tag; `scripts/package-macos-app.sh` holds the build/sign/notarize steps used by `.github/workflows/release.yml`.
+- Releases: release-please (`release-please.yml` → `release-publish.yml`); conventional-commit PR titles; `version.txt` is the single version source. `scripts/package-macos-app.sh` holds the build/sign/notarize steps.
 - Prefer pure Swift dependencies; only reach for Objective-C bridges when talking to IOBluetooth.
 - SwiftPM builds/tests (`swift test`, CLI integration harnesses) are explicitly cleared to run outside the sandbox when SDK caches or Bluetooth permissions require it; request escalation up front.
 

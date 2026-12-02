@@ -1,0 +1,57 @@
+name: Release Please
+
+# On every push to main, release-please keeps a release PR up to date from the
+# conventional commits since the last release. Merging that PR bumps version.txt,
+# tags vX.Y.Z and creates the GitHub release; the publish job then builds, signs,
+# notarizes and uploads the app and updates the Homebrew cask.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Show Swift toolchain
+        run: swift --version
+
+      - name: Test
+        run: scripts/package-macos-app.sh --stage test --output-dir "$RUNNER_TEMP/dist"
+
+      - name: Verify release build
+        run: |
+          scripts/package-macos-app.sh --stage build --output-dir "$RUNNER_TEMP/dist"
+          "$RUNNER_TEMP/dist/Phomemo Printer.app/Contents/MacOS/phomemo-printer" --version | grep -qx "$(cat version.txt)"
+
+  release_please:
+    needs: verify
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - name: Create or update release
+        id: release
+        uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  publish:
+    needs: release_please
+    if: needs.release_please.outputs.release_created == 'true'
+    uses: ./.github/workflows/release-publish.yml
+    with:
+      tag: ${{ needs.release_please.outputs.tag_name }}
+    secrets: inherit
