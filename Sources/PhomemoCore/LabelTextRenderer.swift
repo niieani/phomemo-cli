@@ -2,13 +2,13 @@ import AppKit
 import CoreText
 import Foundation
 
-public struct LabelTextRenderer {
+public struct LabelTextRenderer: Sendable {
     public enum Error: Swift.Error {
         case emptyText
         case contextCreationFailed
     }
 
-    public enum TextAlignment {
+    public enum TextAlignment: String, Codable, Sendable, CaseIterable {
         case left
         case center
         case right

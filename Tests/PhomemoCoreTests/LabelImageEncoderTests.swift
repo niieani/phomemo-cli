@@ -77,14 +77,9 @@ struct LabelImageEncoderTests {
         #expect(zoomPayload.data.count > defaultPayload.data.count)
     }
 
-    @Test("CLI text encoding keeps ink near the left edge")
+    @Test("Composed text keeps ink near the left edge")
     func textEncodingMaintainsLeftEdge() throws {
-        let renderer = LabelTextRenderer()
-        let rendered = try renderer.render(text: "LEFT EDGE")
-        let printerReady = try makePrinterReady(rendered)
-
-        let encoder = LabelImageEncoder()
-        let payload = try encoder.encodePayload(image: printerReady, autoRotate: false)
+        let payload = try LabelComposer().compose(.text(TextLabel(text: "LEFT EDGE", alignment: .left, margin: 0)))
 
         let bytes = [UInt8](payload.data)
         let bytesPerLine = payload.pixelWidth / 8
@@ -143,6 +138,51 @@ struct LabelImageEncoderTests {
 
         if let rightIndex = lastInkByteIndex {
             #expect(rightIndex > bytesPerLine / 3)
+        }
+    }
+}
+
+@Suite("LabelComposer")
+struct LabelComposerTests {
+    @Test("Text orientation matches the mirror + 180° rotation the printer was tuned with")
+    func textOrientationMatchesHardwareTunedTransform() throws {
+        let rendered = try LabelTextRenderer(horizontalMargin: 10, alignment: .center).render(text: "Studio\ntest")
+        let expected = try LabelImageEncoder().encodePayload(image: try makePrinterReady(rendered), autoRotate: false)
+
+        let composed = try LabelComposer().compose(.text(TextLabel(text: "Studio\ntest", alignment: .center, margin: 10)))
+
+        #expect(composed.data == expected.data)
+    }
+
+    @Test("Image data encodes exactly like the same file on disk")
+    func imageDataMatchesFileEncoding() throws {
+        let url = try #require(Bundle.module.url(forResource: "example-image", withExtension: "png"))
+        let fromFile = try LabelImageEncoder().encodePayload(imageAt: url)
+
+        let composed = try LabelComposer().compose(.image(ImageLabel(data: try Data(contentsOf: url))))
+
+        #expect(composed.data == fromFile.data)
+    }
+
+    @Test("Undecodable image data is an invalid request")
+    func undecodableImage() {
+        #expect(throws: PrintFailure.self) {
+            try LabelComposer().compose(.image(ImageLabel(data: Data("not an image".utf8))))
+        }
+        do {
+            _ = try LabelComposer().compose(.image(ImageLabel(data: Data([0x00]))))
+        } catch {
+            #expect(error.code == .invalidRequest)
+        }
+    }
+
+    @Test("Whitespace-only text is an invalid request")
+    func emptyText() {
+        do {
+            _ = try LabelComposer().compose(.text(TextLabel(text: "  \n ")))
+            Issue.record("Expected a failure")
+        } catch {
+            #expect(error.code == .invalidRequest)
         }
     }
 }
