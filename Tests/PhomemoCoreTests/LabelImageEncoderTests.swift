@@ -79,7 +79,7 @@ struct LabelImageEncoderTests {
 
     @Test("Composed text keeps ink near the left edge")
     func textEncodingMaintainsLeftEdge() throws {
-        let payload = try LabelComposer().compose(.text(TextLabel(text: "LEFT EDGE", alignment: .left, margin: 0)))
+        let payload = try LabelComposer().compose(.text(TextLabel(text: "LEFT EDGE", alignment: .left, margin: 0)), feed: PaperFeed(dots: 0))
 
         let bytes = [UInt8](payload.data)
         let bytesPerLine = payload.pixelWidth / 8
@@ -149,7 +149,7 @@ struct LabelComposerTests {
         let rendered = try LabelTextRenderer(horizontalMargin: 10, alignment: .center).render(text: "Studio\ntest")
         let expected = try LabelImageEncoder().encodePayload(image: try makePrinterReady(rendered), autoRotate: false)
 
-        let composed = try LabelComposer().compose(.text(TextLabel(text: "Studio\ntest", alignment: .center, margin: 10)))
+        let composed = try LabelComposer().compose(.text(TextLabel(text: "Studio\ntest", alignment: .center, margin: 10)), feed: PaperFeed(dots: 0))
 
         #expect(composed.data == expected.data)
     }
@@ -159,7 +159,7 @@ struct LabelComposerTests {
         let url = try #require(Bundle.module.url(forResource: "example-image", withExtension: "png"))
         let fromFile = try LabelImageEncoder().encodePayload(imageAt: url)
 
-        let composed = try LabelComposer().compose(.image(ImageLabel(data: try Data(contentsOf: url))))
+        let composed = try LabelComposer().compose(.image(ImageLabel(data: try Data(contentsOf: url))), feed: PaperFeed(dots: 0))
 
         #expect(composed.data == fromFile.data)
     }
@@ -167,19 +167,39 @@ struct LabelComposerTests {
     @Test("Undecodable image data is an invalid request")
     func undecodableImage() {
         #expect(throws: PrintFailure.self) {
-            try LabelComposer().compose(.image(ImageLabel(data: Data("not an image".utf8))))
+            try LabelComposer().compose(.image(ImageLabel(data: Data("not an image".utf8))), feed: PaperFeed(dots: 0))
         }
         do {
-            _ = try LabelComposer().compose(.image(ImageLabel(data: Data([0x00]))))
+            _ = try LabelComposer().compose(.image(ImageLabel(data: Data([0x00]))), feed: PaperFeed(dots: 0))
         } catch {
             #expect(error.code == .invalidRequest)
         }
     }
 
+    @Test("Paper feed is blank raster rows after the content, not printer feed commands")
+    func feedIsBlankRows() throws {
+        let label = LabelContent.text(TextLabel(text: "Feed"))
+        let flush = try LabelComposer().compose(label, feed: PaperFeed(dots: 0))
+        let fed = try LabelComposer().compose(label, feed: PaperFeed(dots: 40))
+
+        #expect(fed.pixelHeight == flush.pixelHeight + 40)
+        let escD = Data([0x1b, 0x64])
+        #expect(fed.data.range(of: escD) == nil)
+        #expect(flush.data.range(of: escD) == nil)
+    }
+
+    @Test("Paper feed converts from millimetres at 8 dots per mm and rejects nonsense")
+    func feedFromMillimetres() throws {
+        #expect(try PaperFeed(millimetres: 12.5).dots == 100)
+        #expect(throws: PrintFailure.self) { try PaperFeed(millimetres: -1) }
+        #expect(throws: PrintFailure.self) { try PaperFeed(millimetres: .nan) }
+        #expect(throws: PrintFailure.self) { try PaperFeed(millimetres: 500) }
+    }
+
     @Test("Whitespace-only text is an invalid request")
     func emptyText() {
         do {
-            _ = try LabelComposer().compose(.text(TextLabel(text: "  \n ")))
+            _ = try LabelComposer().compose(.text(TextLabel(text: "  \n ")), feed: PaperFeed(dots: 0))
             Issue.record("Expected a failure")
         } catch {
             #expect(error.code == .invalidRequest)

@@ -72,7 +72,7 @@ struct ServiceTests {
     @Test("Client mode prints text through the service and gets the receipt back")
     func printText() throws {
         let harness = try ServiceHarness()
-        let receipt = try harness.client().print(.text(TextLabel(text: "Studio test")), to: .any)
+        let receipt = try harness.client().print(.text(TextLabel(text: "Studio test")), feed: .tearOff, to: .any)
         #expect(receipt.printer.name == "Mr.in_M02")
         #expect(receipt.completionConfirmed)
         #expect(harness.printer.printedHeights.count == 1)
@@ -83,7 +83,7 @@ struct ServiceTests {
         let harness = try ServiceHarness()
         harness.printer.failure = PrintFailure(.paperOut, "The printer is out of paper.")
         do {
-            _ = try harness.client().print(.text(TextLabel(text: "x")), to: .any)
+            _ = try harness.client().print(.text(TextLabel(text: "x")), feed: .tearOff, to: .any)
             Issue.record("Expected a failure")
         } catch {
             #expect(error == PrintFailure(.paperOut, "The printer is out of paper."))
@@ -94,7 +94,7 @@ struct ServiceTests {
     func invalidContent() throws {
         let harness = try ServiceHarness()
         do {
-            _ = try harness.client().print(.image(ImageLabel(data: Data("nope".utf8))), to: .any)
+            _ = try harness.client().print(.image(ImageLabel(data: Data("nope".utf8))), feed: .tearOff, to: .any)
             Issue.record("Expected a failure")
         } catch {
             #expect(error.code == .invalidRequest)
@@ -109,7 +109,7 @@ struct ServiceTests {
         let client = harness.client()
         try await withThrowingTaskGroup(of: PrintReceipt.self) { group in
             for index in 0..<3 {
-                group.addTask { try client.print(.text(TextLabel(text: "Job \(index)")), to: .any) }
+                group.addTask { try client.print(.text(TextLabel(text: "Job \(index)")), feed: .tearOff, to: .any) }
             }
             for try await _ in group {}
         }
@@ -123,7 +123,7 @@ struct ServiceTests {
         harness.printer.delay = 6
         let started = Date()
         do {
-            _ = try harness.client(timeout: 3).print(.text(TextLabel(text: "slow")), to: .any)
+            _ = try harness.client(timeout: 3).print(.text(TextLabel(text: "slow")), feed: .tearOff, to: .any)
             Issue.record("Expected a failure")
         } catch {
             #expect([.bluetoothUnresponsive, .deadlineExceeded].contains(error.code))
@@ -177,8 +177,8 @@ struct WireProtocolTests {
     @Test("Requests round-trip, including inline image bytes")
     func requestRoundTrip() throws {
         let requests = [
-            ServiceRequest(command: .print(content: .image(ImageLabel(data: Data([0, 1, 2, 255]), zoomToFit: true)), selector: PrinterSelector(address: "eb-a2-c8-fc-d4-c2")), deadline: 30),
-            ServiceRequest(command: .print(content: .text(TextLabel(text: "Hi", alignment: .left, margin: 4)), selector: .any), deadline: 30),
+            ServiceRequest(command: .print(content: .image(ImageLabel(data: Data([0, 1, 2, 255]), zoomToFit: true)), feed: PaperFeed(dots: 96), selector: PrinterSelector(address: "eb-a2-c8-fc-d4-c2")), deadline: 30),
+            ServiceRequest(command: .print(content: .text(TextLabel(text: "Hi", alignment: .left, margin: 4)), feed: PaperFeed(dots: 0), selector: .any), deadline: 30),
             ServiceRequest(command: .listPrinters(selector: PrinterSelector(nameSubstring: "M02")), deadline: 5),
             ServiceRequest(command: .status, deadline: 5),
         ]

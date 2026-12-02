@@ -50,6 +50,20 @@ struct ContentOptions: ParsableArguments {
     }
 }
 
+/// Blank paper fed after the label.
+struct FeedOptions: ParsableArguments {
+    @Option(help: "Blank paper to feed after the label, in mm, so it clears the tear edge. 0 feeds nothing.")
+    var feed: Double = PaperFeed.tearOff.millimetres
+
+    func resolve() throws -> PaperFeed {
+        do throws(PrintFailure) {
+            return try PaperFeed(millimetres: feed)
+        } catch {
+            throw ValidationError(error.message)
+        }
+    }
+}
+
 /// Which paired printer to use.
 struct SelectionOptions: ParsableArguments {
     @Option(help: "Case-insensitive substring of the printer's Bluetooth name, e.g. M02.")

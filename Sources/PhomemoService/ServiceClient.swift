@@ -16,8 +16,8 @@ public struct ServiceClient: Sendable {
         self.timeout = timeout
     }
 
-    public func print(_ content: LabelContent, to selector: PrinterSelector) throws(PrintFailure) -> PrintReceipt {
-        switch try send(.print(content: content, selector: selector)) {
+    public func print(_ content: LabelContent, feed: PaperFeed, to selector: PrinterSelector) throws(PrintFailure) -> PrintReceipt {
+        switch try send(.print(content: content, feed: feed, selector: selector)) {
         case let .printed(receipt): return receipt
         case let other: throw unexpected(other)
         }

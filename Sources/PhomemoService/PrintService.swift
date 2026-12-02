@@ -16,11 +16,11 @@ public struct PrintService: Sendable {
 
     public func handle(_ command: ServiceRequest.Command, deadline: Date) -> ServiceResponse {
         switch command {
-        case let .print(content, selector):
+        case let .print(content, feed, selector):
             let composer = composer
             return queue.submit(deadline: deadline) { printer in
                 do throws(PrintFailure) {
-                    return .printed(try printer.printLabel(content, to: selector, composer: composer))
+                    return .printed(try printer.printLabel(content, feed: feed, to: selector, composer: composer))
                 } catch {
                     return .failed(error)
                 }

@@ -14,12 +14,15 @@ public struct LabelImageEncoder: Sendable {
 
     public let targetWidth: Int
     public let zoomToFit: Bool
+    /// Blank rows appended after the content.
+    public let feed: PaperFeed
     private let maxBlockLines = 256
 
-    public init(targetWidth: Int = 384, zoomToFit: Bool = false) {
+    public init(targetWidth: Int = 384, zoomToFit: Bool = false, feed: PaperFeed = PaperFeed(dots: 0)) {
         precondition(targetWidth % 8 == 0, "Target width must be a multiple of 8")
         self.targetWidth = targetWidth
         self.zoomToFit = zoomToFit
+        self.feed = feed
     }
 
     public struct Payload: Sendable {
@@ -123,7 +126,11 @@ public struct LabelImageEncoder: Sendable {
         let width = scaledImage.width
         let originalHeight = scaledImage.height
         let dithered = floydSteinbergDither(grayscale, width: width, height: originalHeight)
-        let padded = appendTrailingBlankRow(to: dithered, width: width, height: originalHeight)
+        let flushed = appendTrailingBlankRow(to: dithered, width: width, height: originalHeight)
+        let padded = (
+            pixels: flushed.pixels + repeatElement(UInt8(255), count: width * feed.dots),
+            height: flushed.height + feed.dots
+        )
         let rasterBytes = packBits(from: padded.pixels, width: width, height: padded.height)
         let data = assembleEscPosPayload(from: rasterBytes, width: width, height: padded.height)
         let blocks = Int(ceil(Double(padded.height) / Double(maxBlockLines)))
@@ -347,8 +354,6 @@ public struct LabelImageEncoder: Sendable {
     }
 
     private static let footer: [UInt8] = [
-        0x1b, 0x64, 0x02,
-        0x1b, 0x64, 0x02,
         0x1f, 0x11, 0x08,
         0x1f, 0x11, 0x0e,
         0x1f, 0x11, 0x07,
