@@ -17,8 +17,8 @@ description: Print labels and stickers on the Phomemo M02 thermal printer — fo
 Every print starts with about 8 mm of blank paper: the stretch between the print head and the tear edge, left over from the previous tear.
 
 - **Tear-off**: one label per print, each its own page, for one or two labels. Labels are at least 12 mm tall (`tear-min`), so the torn piece is long enough to hold against the edge.
-- **Sheet**: the same labels stacked down the roll as one print with dashed lines between, cut straight across with scissors (`flags(..., sheet: true)`, or `cut-sheet` for your own designs). Use it for three or more labels: it skips the 8 mm blank on each one and leaves no small pieces to tear.
-- **Strip**: labels run down the roll, three across, one print, cut with scissors. Use it when text would be unreadably small across the paper even after shortening. Tell the user why.
+- **Sheet**: the same labels stacked down the roll as one print with dashed lines between, cut straight across with scissors (`flags(..., sheet: true)`, or `cut-sheet` for your own designs). Use it for three or more labels: it skips the 8 mm blank on each one and leaves no small pieces to tear. Sheet labels need no minimum height; one height for the whole set keeps the cuts even.
+- **Strip**: labels run down the roll, three across, one print, cut with scissors. Each label can be long, so text is bigger and detail lines fit, at about twice the paper of a sheet and more cutting. Use it when labels need detail lines, or text would be unreadably small across the paper even after shortening. Tell the user why.
 
 ## Steps
 

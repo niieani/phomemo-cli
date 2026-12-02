@@ -144,7 +144,8 @@
 // `sheet: true` one continuous print to cut with scissors.
 #let flags(items, tail: 20mm, sheet: false) = context {
   let s = flag-size(items, tail: tail)
-  let labels = even-height(items.map(((ic, lines)) => flag(ic, lines, tail: tail, size: s)))
+  let labels = even-height(items.map(((ic, lines)) => flag(ic, lines, tail: tail, size: s)),
+    min: if sheet { 0mm } else { tear-min })
   if sheet { cut-sheet(labels) } else { pages(..labels) }
 }
 
