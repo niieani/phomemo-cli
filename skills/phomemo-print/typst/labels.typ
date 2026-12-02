@@ -3,13 +3,14 @@
 //
 // Every one-per-print label is one page: `pages(...)` puts a page break between
 // labels, and render.sh writes one PNG per page. Pages are as tall as their content
-// plus `pad`, so the printer feeds no blank paper beyond what the content needs.
+// plus a hairline `pad`: the printer's own geometry already leaves blank paper around
+// each tear-off (about 8 mm before it, the CLI's feed after it).
 //
 // Icons are Material Symbols Rounded (filled, weight 700), named "ms:<name>",
 // e.g. "ms:skillet". render.sh downloads every "ms:<name>" it finds in the source.
 
 #let head = 48mm          // printable width
-#let pad = 1mm            // blank paper above and below one-per-print content
+#let pad = 0.5mm          // blank paper above and below one-per-print content
 #let side = 1.5mm         // left and right margin
 #let font = "Google Sans Flex"
 

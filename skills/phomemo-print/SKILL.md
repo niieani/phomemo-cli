@@ -14,7 +14,7 @@ description: Print labels and stickers on the Phomemo M02 thermal printer — fo
 
 ## Layouts
 
-- **Tear-off** (default): one label per print, each its own page, as tall as its content plus 1 mm.
+- **Tear-off** (default): one label per print, each its own page, as tall as its content.
 - **Strip**: labels run down the roll, three across, one print, cut with scissors. Pick it when tear-off text would be unreadably small even after shortening, or for a batch of roughly ten or more. Tell the user why.
 
 ## Steps
@@ -25,7 +25,7 @@ description: Print labels and stickers on the Phomemo M02 thermal printer — fo
    - anything else (notes, lists, names, QR codes, illustrations): [references/freeform.md](references/freeform.md)
 2. **Render**: `scripts/render.sh <file.typ> <out-dir>` prints one PNG path per page. Done when it exits 0. A `shorten "…"` failure means a name is too long: offer the user a shorter name, then render again.
 3. **Preview**: `scripts/preview.sh <preview.png> <label.png>...` stacks the labels with grey gaps between tear-offs. Show it and get the user's OK, except for a single one-line text label, which prints right away.
-4. **Print** each PNG in order with `phomemo-printer print <png> --json`. Between tear-offs, tell the user to tear the last one off and wait for their go-ahead. Done when every label returned `"ok":true` or the user said stop.
+4. **Print** each PNG in order with `phomemo-printer print <png> --json`. Between tear-offs, tell the user to tear the last one off and wait for their go-ahead. Done when every label returned `"ok":true` or the user said stop. When a receipt's `batteryPercent` is 30 or lower, tell the user to charge the printer.
 
 ## Failures
 
