@@ -14,8 +14,11 @@ description: Print labels and stickers on the Phomemo M02 thermal printer — fo
 
 ## Layouts
 
-- **Tear-off** (default): one label per print, each its own page, as tall as its content.
-- **Strip**: labels run down the roll, three across, one print, cut with scissors. Pick it when tear-off text would be unreadably small even after shortening, or for a batch of roughly ten or more. Tell the user why.
+Every print starts with about 8 mm of blank paper: the stretch between the print head and the tear edge, left over from the previous tear.
+
+- **Tear-off**: one label per print, each its own page, for one or two labels. Labels are at least 12 mm tall (`tear-min`), so the torn piece is long enough to hold against the edge.
+- **Sheet**: the same labels stacked down the roll as one print with dashed lines between, cut straight across with scissors (`flags(..., sheet: true)`, or `cut-sheet` for your own designs). Use it for three or more labels: it skips the 8 mm blank on each one and leaves no small pieces to tear.
+- **Strip**: labels run down the roll, three across, one print, cut with scissors. Use it when text would be unreadably small across the paper even after shortening. Tell the user why.
 
 ## Steps
 
@@ -25,7 +28,7 @@ description: Print labels and stickers on the Phomemo M02 thermal printer — fo
    - anything else (notes, lists, names, QR codes, illustrations): [references/freeform.md](references/freeform.md)
 2. **Render**: `scripts/render.sh <file.typ> <out-dir>` prints one PNG path per page. Done when it exits 0. A `shorten "…"` failure means a name is too long: offer the user a shorter name, then render again.
 3. **Preview**: `scripts/preview.sh <preview.png> <label.png>...` stacks the labels with grey gaps between tear-offs. Show it and get the user's OK, except for a single one-line text label, which prints right away.
-4. **Print** each PNG in order with `phomemo-printer print <png> --json`. Between tear-offs, tell the user to tear the last one off and wait for their go-ahead. Done when every label returned `"ok":true` or the user said stop. When a receipt's `batteryPercent` is 30 or lower, tell the user to charge the printer.
+4. **Print** each PNG in order with `phomemo-printer print <png> --halftone threshold --json`; use `--halftone dither` instead for illustrations and photos, whose grey tones need it. Between tear-offs, tell the user to tear the last one off and wait for their go-ahead. Done when every label returned `"ok":true` or the user said stop. When a receipt's `batteryPercent` is 30 or lower, tell the user to charge the printer.
 
 ## Failures
 

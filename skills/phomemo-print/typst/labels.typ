@@ -50,16 +50,17 @@
 
 // A port number drawn inside a simplified RJ45 jack, so "Router #port(3)" reads as
 // port 3 of the router, not a third router. Sized to the surrounding text.
-#let port(n) = context {
-  let cap = measure[0].height
+// scale: 1 inline next to a name; larger when the port sits on its own line.
+#let port(n, scale: 1) = context {
+  let cap = measure[0].height * scale
   let h = cap * 1.3
-  let w = h * 1.1
+  let w = calc.max(h * 1.1, measure(text(size: 0.62em * scale, str(n))).width + h * 0.5)
   let step = h * 0.74
   let inset = w * 0.2
-  box(baseline: h - cap * 1.12, width: w, height: h, {
+  box(baseline: h - cap * 1.12 / scale, width: w, height: h, {
     place(polygon(fill: black,
       (0pt, 0pt), (w, 0pt), (w, step), (w - inset, step), (w - inset, h), (inset, h), (inset, step), (0pt, step)))
-    place(top + center, dy: h * 0.1, text(fill: white, size: 0.62em, str(n)))
+    place(top + center, dy: h * 0.1, text(fill: white, size: 0.62em * scale, str(n)))
   })
 }
 
@@ -124,10 +125,27 @@
     icon(ic, flag-icon), stack(spacing: 0.6mm, ..lines.map(l => line-of(l, s, stretch: flag-stretch))))
 }
 
-// A set of flags, one per page, all at the same text size.
-#let flags(items, tail: 20mm) = context {
+// Shortest label worth tearing off: the printer adds ~8 mm of blank before it, and a
+// piece much shorter than ~20 mm in total is hard to hold against the tear edge.
+#let tear-min = 12mm
+
+// Gives every label the tallest label's height (at least `min`), content centred.
+// Call inside `context`: it measures.
+#let even-height(labels, min: tear-min) = {
+  let h = calc.max(min, ..labels.map(l => measure(block(width: head - 2 * side, l)).height))
+  labels.map(l => block(width: 100%, height: h, align(horizon, l)))
+}
+
+// One continuous print: labels stacked down the roll, dashed cut lines between.
+#let cut-sheet(labels) = labels.intersperse(
+  block(above: 1mm, below: 1mm, line(length: 100%, stroke: (thickness: 0.25mm, dash: "dashed")))).join()
+
+// A set of flags at one text size and one height: one tear-off per page, or with
+// `sheet: true` one continuous print to cut with scissors.
+#let flags(items, tail: 20mm, sheet: false) = context {
   let s = flag-size(items, tail: tail)
-  pages(..items.map(((ic, lines)) => flag(ic, lines, tail: tail, size: s)))
+  let labels = even-height(items.map(((ic, lines)) => flag(ic, lines, tail: tail, size: s)))
+  if sheet { cut-sheet(labels) } else { pages(..labels) }
 }
 
 // ── Along the roll: batch sheet, cut with scissors ───────────────────────────
