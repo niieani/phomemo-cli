@@ -1,0 +1,214 @@
+name: Release
+
+# Pushing a v* tag builds "Phomemo Printer.app", signs it with Developer ID (hardened
+# runtime), notarizes and staples it, and publishes it on the GitHub release.
+# Final releases (vX.Y.Z) also update the cask in niieani/homebrew-tap;
+# prereleases (vX.Y.Z-rc.N) stop before that.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing v* tag to (re)publish
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  app:
+    runs-on: macos-26
+    timeout-minutes: 75
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
+      archive_name: ${{ steps.package.outputs.archive_name }}
+    steps:
+      - name: Resolve release tag
+        id: release
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "invalid tag: $TAG" >&2; exit 1; }
+          version="${TAG#v}"
+          prerelease=false
+          [[ "$version" == *-* ]] && prerelease=true
+          {
+            echo "tag=$TAG"
+            echo "version=$version"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+          echo "OUTPUT_DIR=$RUNNER_TEMP/release" >> "$GITHUB_ENV"
+
+      - name: Check out release tag
+        uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+
+      - name: Show Swift toolchain
+        run: swift --version
+
+      - name: Test
+        run: scripts/package-macos-app.sh --stage test --version "${{ steps.release.outputs.version }}" --output-dir "$OUTPUT_DIR"
+
+      - name: Build universal app bundle
+        run: scripts/package-macos-app.sh --stage build --version "${{ steps.release.outputs.version }}" --output-dir "$OUTPUT_DIR"
+
+      - name: Install 1Password CLI
+        uses: 1password/install-cli-action@v2
+
+      - name: Load Apple credential metadata
+        uses: 1password/load-secrets-action@v4
+        with:
+          export-env: true
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          MACOS_NOTARY_ISSUER_ID: op://Automation/Apple Developer App Store Connect AuthKey Github Releases/NOTARY_ISSUER_ID
+          MACOS_NOTARY_KEY_ID: op://Automation/Apple Developer App Store Connect AuthKey Github Releases/NOTARY_KEY_ID
+          MACOS_SIGN_PASSWORD: op://Automation/Apple Release Signing Developer ID Certificate/password
+
+      - name: Prepare signing keychain
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+        run: |
+          signing_dir="$RUNNER_TEMP/apple-signing"
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="$(openssl rand -hex 32)"
+          mkdir -p "$signing_dir"
+          op read 'op://Automation/Apple Developer App Store Connect AuthKey Github Releases/AuthKey.p8' --out-file "$signing_dir/AuthKey.p8"
+          op read 'op://Automation/Apple Release Signing Developer ID Certificate/Apple Release Signing Developer ID Certificate.p12' --out-file "$signing_dir/developer-id.p12"
+
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security import "$signing_dir/developer-id.p12" -k "$keychain" -P "$MACOS_SIGN_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain"
+
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk -F '"' '/Developer ID Application/ { print $2; exit }')"
+          if [[ -z "$identity" ]]; then
+            echo "Developer ID Application identity not found" >&2
+            exit 1
+          fi
+          {
+            echo "SIGNING_DIR=$signing_dir"
+            echo "SIGNING_KEYCHAIN=$keychain"
+            echo "MACOS_SIGN_IDENTITY=$identity"
+            echo "MACOS_NOTARY_KEY_PATH=$signing_dir/AuthKey.p8"
+          } >> "$GITHUB_ENV"
+
+      - name: Sign app bundle (Developer ID, hardened runtime)
+        run: scripts/package-macos-app.sh --stage sign --version "${{ steps.release.outputs.version }}" --output-dir "$OUTPUT_DIR"
+
+      - name: Notarize and staple
+        run: scripts/package-macos-app.sh --stage notarize --version "${{ steps.release.outputs.version }}" --output-dir "$OUTPUT_DIR"
+
+      - name: Verify signature, ticket and Gatekeeper (spctl)
+        run: scripts/package-macos-app.sh --stage verify --version "${{ steps.release.outputs.version }}" --output-dir "$OUTPUT_DIR"
+
+      - name: Archive and checksum
+        id: package
+        run: |
+          archive="$(scripts/package-macos-app.sh --stage archive --version "${{ steps.release.outputs.version }}" --output-dir "$OUTPUT_DIR")"
+          cd "$(dirname "$archive")"
+          shasum -a 256 "$(basename "$archive")" > checksums.txt
+          shasum -a 256 -c checksums.txt
+          echo "archive_name=$(basename "$archive")" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          PRERELEASE: ${{ steps.release.outputs.prerelease }}
+          ARCHIVE_NAME: ${{ steps.package.outputs.archive_name }}
+        run: |
+          assets=("$OUTPUT_DIR/$ARCHIVE_NAME" "$OUTPUT_DIR/checksums.txt")
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          else
+            flags=(--verify-tag --title "Phomemo Printer $TAG" --generate-notes)
+            if [[ "$PRERELEASE" == true ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$TAG" "${flags[@]}" "${assets[@]}"
+          fi
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: phomemo-printer-app
+          path: |
+            ${{ env.OUTPUT_DIR }}/${{ steps.package.outputs.archive_name }}
+            ${{ env.OUTPUT_DIR }}/checksums.txt
+          if-no-files-found: error
+
+      - name: Remove signing keychain
+        if: always()
+        run: |
+          if [[ -n "${SIGNING_KEYCHAIN:-}" ]]; then
+            security delete-keychain "$SIGNING_KEYCHAIN" || true
+          fi
+          if [[ -n "${SIGNING_DIR:-}" ]]; then
+            rm -rf "$SIGNING_DIR"
+          fi
+
+  homebrew:
+    needs: app
+    if: needs.app.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.app.outputs.version }}
+      ARCHIVE_NAME: ${{ needs.app.outputs.archive_name }}
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ needs.app.outputs.tag }}
+
+      - name: Download release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: phomemo-printer-app
+          path: dist
+
+      - name: Load Homebrew tap token
+        uses: 1password/load-secrets-action@v4
+        with:
+          export-env: true
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          HOMEBREW_TAP_GITHUB_TOKEN: op://Automation/GitHub Token for homebrew-tap/token
+
+      - name: Update Homebrew tap
+        run: |
+          (cd dist && shasum -a 256 -c checksums.txt)
+          checksum="$(shasum -a 256 "dist/$ARCHIVE_NAME" | awk '{ print $1 }')"
+
+          export GH_TOKEN="$HOMEBREW_TAP_GITHUB_TOKEN"
+          gh auth setup-git
+          gh repo clone niieani/homebrew-tap tap
+
+          scripts/render-homebrew-cask.sh \
+            --version "$VERSION" \
+            --sha256 "$checksum" \
+            --repository "$GITHUB_REPOSITORY" \
+            --output tap/Casks/phomemo-printer.rb
+          ruby -c tap/Casks/phomemo-printer.rb
+
+          git -C tap add Casks/phomemo-printer.rb
+          if git -C tap diff --cached --quiet; then
+            exit 0
+          fi
+          git -C tap config user.name "github-actions[bot]"
+          git -C tap config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C tap commit -m "phomemo-printer ${VERSION}"
+          git -C tap push

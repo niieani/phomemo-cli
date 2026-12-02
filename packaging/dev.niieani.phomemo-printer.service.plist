@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  LaunchAgent bundled at Phomemo Printer.app/Contents/Library/LaunchAgents/ and registered by
+  the app itself through SMAppService.agent(plistName:). Nothing is written to ~/Library/LaunchAgents.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.niieani.phomemo-printer.service</string>
+  <key>BundleProgram</key>
+  <string>Contents/MacOS/PhomemoPrinterApp</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>Contents/MacOS/PhomemoPrinterApp</string>
+    <string>--serve</string>
+  </array>
+  <key>AssociatedBundleIdentifiers</key>
+  <array>
+    <string>dev.niieani.phomemo-printer</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+</dict>
+</plist>
