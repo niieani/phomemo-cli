@@ -8,7 +8,7 @@ public let serviceProtocolVersion = 2
 /// answers with a single JSON line and closes.
 public struct ServiceRequest: Codable, Equatable, Sendable {
     public enum Command: Equatable, Sendable {
-        case print(content: LabelContent, feed: PaperFeed, selector: PrinterSelector)
+        case print(content: LabelContent, settings: PrintSettings, selector: PrinterSelector)
         case listPrinters(selector: PrinterSelector)
         case status
     }
@@ -51,7 +51,7 @@ public struct ServiceStatus: Codable, Equatable, Sendable {
 // MARK: - Codable with a `type` discriminator
 
 extension ServiceRequest.Command: Codable {
-    private enum CodingKeys: String, CodingKey { case type, content, feed, selector }
+    private enum CodingKeys: String, CodingKey { case type, content, settings, selector }
     private enum Kind: String, Codable { case print, listPrinters = "list_printers", status }
 
     public init(from decoder: any Decoder) throws {
@@ -60,7 +60,7 @@ extension ServiceRequest.Command: Codable {
         case .print:
             self = .print(
                 content: try container.decode(LabelContent.self, forKey: .content),
-                feed: try container.decode(PaperFeed.self, forKey: .feed),
+                settings: try container.decode(PrintSettings.self, forKey: .settings),
                 selector: try container.decodeIfPresent(PrinterSelector.self, forKey: .selector) ?? .any
             )
         case .listPrinters:
@@ -73,10 +73,10 @@ extension ServiceRequest.Command: Codable {
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .print(content, feed, selector):
+        case let .print(content, settings, selector):
             try container.encode(Kind.print, forKey: .type)
             try container.encode(content, forKey: .content)
-            try container.encode(feed, forKey: .feed)
+            try container.encode(settings, forKey: .settings)
             try container.encode(selector, forKey: .selector)
         case let .listPrinters(selector):
             try container.encode(Kind.listPrinters, forKey: .type)

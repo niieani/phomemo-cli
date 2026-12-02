@@ -11,7 +11,7 @@ struct PrintCommand: ParsableCommand {
     )
 
     @OptionGroup var content: ContentOptions
-    @OptionGroup var paper: FeedOptions
+    @OptionGroup var paper: PrintSettingsOptions
     @OptionGroup var selection: SelectionOptions
     @OptionGroup var mode: ModeOptions
     @OptionGroup var output: OutputOptions
@@ -19,15 +19,15 @@ struct PrintCommand: ParsableCommand {
     func run() throws {
         let reporter = Reporter(json: output.json)
         let label = try content.resolve()
-        let feed = try paper.resolve()
+        let settings = try paper.resolve()
         let receipt: PrintReceipt
         do throws(PrintFailure) {
             if mode.direct {
                 receipt = try DirectMode.run(timeout: mode.timeout, reporter: reporter) { printer throws(PrintFailure) in
-                    try printer.printLabel(label, feed: feed, to: selection.selector)
+                    try printer.printLabel(label, settings: settings, to: selection.selector)
                 }
             } else {
-                receipt = try mode.client.print(label, feed: feed, to: selection.selector)
+                receipt = try mode.client.print(label, settings: settings, to: selection.selector)
             }
         } catch {
             throw reporter.fail(error)
@@ -111,17 +111,17 @@ struct EncodeCommand: ParsableCommand {
     )
 
     @OptionGroup var content: ContentOptions
-    @OptionGroup var paper: FeedOptions
+    @OptionGroup var paper: PrintSettingsOptions
 
     @Option(name: .shortAndLong, help: "File to write instead of stdout.", completion: .file())
     var output: String?
 
     func run() throws {
         let label = try content.resolve()
-        let feed = try paper.resolve()
+        let settings = try paper.resolve()
         let payload: LabelImageEncoder.Payload
         do throws(PrintFailure) {
-            payload = try LabelComposer().compose(label, feed: feed)
+            payload = try LabelComposer().compose(label, settings: settings)
         } catch {
             throw Reporter(json: false).fail(error)
         }

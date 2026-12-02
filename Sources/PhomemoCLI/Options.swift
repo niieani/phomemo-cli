@@ -50,14 +50,23 @@ struct ContentOptions: ParsableArguments {
     }
 }
 
-/// Blank paper fed after the label.
-struct FeedOptions: ParsableArguments {
+extension PrintSettings.Darkness: ExpressibleByArgument {}
+extension PrintSettings.Halftone: ExpressibleByArgument {}
+
+/// How the label goes on paper.
+struct PrintSettingsOptions: ParsableArguments {
     @Option(help: "Blank paper to feed after the label, in mm, so it clears the tear edge. 0 feeds nothing.")
     var feed: Double = PaperFeed.tearOff.millimetres
 
-    func resolve() throws -> PaperFeed {
+    @Option(help: "Print darkness: light, medium or dark.")
+    var darkness: PrintSettings.Darkness = .dark
+
+    @Option(help: "Grey handling: dither (photos, illustrations) or threshold (crisp text and line art).")
+    var halftone: PrintSettings.Halftone = .dither
+
+    func resolve() throws -> PrintSettings {
         do throws(PrintFailure) {
-            return try PaperFeed(millimetres: feed)
+            return PrintSettings(feed: try PaperFeed(millimetres: feed), darkness: darkness, halftone: halftone)
         } catch {
             throw ValidationError(error.message)
         }
