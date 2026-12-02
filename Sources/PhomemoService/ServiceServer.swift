@@ -88,18 +88,22 @@ public final class ServiceServer: @unchecked Sendable {
         }
     }
 
-    private func respond(to line: Data) -> ServiceResponse {
+    /// The version is checked before the command is decoded: another version's command
+    /// may have different fields, and its client needs the upgrade hint, not a decode error.
+    func respond(to line: Data) -> ServiceResponse {
+        struct Envelope: Decodable { var protocolVersion: Int }
         let request: ServiceRequest
         do {
+            let version = try WireCoding.decode(Envelope.self, from: line).protocolVersion
+            guard version == serviceProtocolVersion else {
+                return .failed(PrintFailure(
+                    .protocolError,
+                    "Protocol version mismatch: client speaks \(version), service speaks \(serviceProtocolVersion). Upgrade the CLI and the app together."
+                ))
+            }
             request = try WireCoding.decode(ServiceRequest.self, from: line)
         } catch {
             return .failed(PrintFailure(.invalidRequest, "Malformed request: \(error)"))
-        }
-        guard request.protocolVersion == serviceProtocolVersion else {
-            return .failed(PrintFailure(
-                .protocolError,
-                "Protocol version mismatch: client speaks \(request.protocolVersion), service speaks \(serviceProtocolVersion). Upgrade the CLI and the app together."
-            ))
         }
         let seconds = min(max(1, request.deadline), Self.maximumJobDeadline)
         return handler(request.command, Date().addingTimeInterval(seconds))

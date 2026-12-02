@@ -190,6 +190,19 @@ struct WireProtocolTests {
         }
     }
 
+    @Test("A request from another protocol version gets protocol_error, even when its fields differ")
+    func olderClientGetsProtocolError() throws {
+        let server = ServiceServer(endpoint: ServiceEndpoint(socketPath: "unused")) { _, _ in
+            .status(ServiceStatus(version: "", bluetoothAuthorization: "", pendingJobs: 0, socketPath: ""))
+        }
+        let v1Print = #"{"protocolVersion":1,"deadline":30,"command":{"type":"print","content":{"kind":"text","text":{"text":"Hi","alignment":"center","margin":10}},"selector":{}}}"#
+        guard case let .failed(failure) = server.respond(to: Data(v1Print.utf8)) else {
+            Issue.record("Expected a failure")
+            return
+        }
+        #expect(failure.code == .protocolError)
+    }
+
     @Test("Failures encode as ok=false with a stable code")
     func failureShape() throws {
         let line = try WireCoding.encode(ServiceResponse.failed(PrintFailure(.coverOpen, "Close the cover.")))
