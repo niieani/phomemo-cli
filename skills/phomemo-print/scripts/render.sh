@@ -13,7 +13,10 @@ command -v typst >/dev/null || { echo "typst is not installed: brew install typs
 mkdir -p "$icons" "$out"
 
 # Material Symbols Rounded, filled, weight 700. Names come from fonts.google.com/icons.
-for name in $(grep -ohE '"ms:[a-z0-9_]+"' "$src" "$skill/typst/labels.typ" | tr -d '"' | cut -c4- | sort -u); do
+# Only the icons this file uses, plus the badges `food(` adds.
+needed=$( (grep -ohE '"ms:[a-z0-9_]+"' "$src" || true) | tr -d '"' | cut -c4-)
+grep -q 'food(' "$src" && needed+=$'\nac_unit\nkitchen'
+for name in $(sort -u <<<"$needed"); do
   [[ -s "$icons/$name.svg" ]] && continue
   url="https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsrounded/$name/wght700fill1/48px.svg"
   curl -sfL -o "$icons/$name.svg.part" "$url" || { echo "unknown Material Symbol: $name (see fonts.google.com/icons)" >&2; exit 65; }
