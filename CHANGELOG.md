@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/niieani/phomemo-cli/compare/v0.1.0...v0.2.0) (2026-12-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* print settings — exact feed, darkness, halftone; blank lead-in ([#5](https://github.com/niieani/phomemo-cli/issues/5))
+
+### Features
+
+* phomemo-print agent skill ([#4](https://github.com/niieani/phomemo-cli/issues/4)) ([ee3dee1](https://github.com/niieani/phomemo-cli/commit/ee3dee145b6a349eab2c9c2f92b156a1da0f86d4))
+* print settings — exact feed, darkness, halftone; blank lead-in ([#5](https://github.com/niieani/phomemo-cli/issues/5)) ([31c5d1d](https://github.com/niieani/phomemo-cli/commit/31c5d1da356e99e904fb692657b0f2c659fb19db))
+
 ## 0.1.0 (2026-12-02)
 
 
