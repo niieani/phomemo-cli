@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Show Swift toolchain
+        run: swift --version
+
+      - name: Test
+        run: scripts/package-macos-app.sh --stage test --output-dir "$RUNNER_TEMP/dist"
+
+      - name: Build app bundle (unsigned)
+        run: |
+          scripts/package-macos-app.sh --stage build --output-dir "$RUNNER_TEMP/dist"
+          "$RUNNER_TEMP/dist/Phomemo Printer.app/Contents/MacOS/phomemo-printer" --version | grep -qx "$(cat version.txt)"

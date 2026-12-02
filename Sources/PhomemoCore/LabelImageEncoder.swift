@@ -2,10 +2,11 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
-public struct LabelImageEncoder {
+public struct LabelImageEncoder: Sendable {
     public enum Error: Swift.Error {
         case unsupportedImage
         case imageLoadFailed(URL)
+        case imageDecodeFailed
         case imageConversionFailed
         case bitmapContextCreationFailed
         case dataGenerationFailed
@@ -21,7 +22,7 @@ public struct LabelImageEncoder {
         self.zoomToFit = zoomToFit
     }
 
-    public struct Payload {
+    public struct Payload: Sendable {
         public let data: Data
         public let pixelWidth: Int
         public let pixelHeight: Int
@@ -52,6 +53,17 @@ public struct LabelImageEncoder {
     public func encodePayload(imageAt url: URL) throws -> Payload {
         let sourceImage = try loadImage(at: url)
         return try encodePayload(normalisedImage: sourceImage, autoRotate: true)
+    }
+
+    /// Returns ESC/POS bytes plus metadata for encoded image file contents (PNG, JPEG, …).
+    public func encodePayload(imageData: Data) throws -> Payload {
+        guard
+            let source = CGImageSourceCreateWithData(imageData as CFData, nil),
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else {
+            throw Error.imageDecodeFailed
+        }
+        return try encodePayload(normalisedImage: try normalised(image: image), autoRotate: true)
     }
 
     /// Converts an in-memory CGImage into ESC/POS bytes.

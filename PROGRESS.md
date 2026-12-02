@@ -26,3 +26,12 @@
 - Added regression coverage that inspects the encoded bytes for rendered text to ensure the left edge stays in the first raster byte, preventing future unnoticed flips.
 - Iterated on several transform combinations (horizontal mirror, vertical mirror, 180° rotation) while taking hardware feedback; the working fix mirrors the rendered text image horizontally before sending and then rotates the result 180°, which compensates for the printer’s on-device mirroring and upside-down decoding on this channel.
 - Refactored the transformation helpers into `adjustRenderedTextForPrinter` with shared context setup, keeping the image pipeline unchanged and isolating the workaround to text rendering. Re-ran `swift test` and spot-checked the generated ESC/POS payload (`swift run … --text 'L' --output tmp/text.bin`) to confirm ink now starts near the left edge.
+
+## 2026-12-01
+- Packaged the tool as `Phomemo Printer.app`: a windowless app with a Bluetooth usage description that runs the print service as an `SMAppService` login item. Background callers such as Julian Service no longer need Bluetooth permission of their own. Without it, the old binary made macOS ask on behalf of T3 Code or `bun`, and hung silently until someone answered.
+- Split the code into `PhomemoCore` (shared rendering, encoding, status protocol), `PhomemoBluetooth`, `PhomemoService`, the CLI and the app. Encoder output is byte-identical to the `018c5a6` release for text and images.
+- Text orientation is now a single vertical flip, which is equivalent to the mirror plus 180° rotation tuned on hardware. A test locks that in.
+- Added status decoding (`1A 0F 0C` complete, `1A 06 88` paper out, `1A 05 99` cover open, `1A 03 A9` too hot) from the job's status stream. A preflight of the `1F 11 11/12/13` queries was tried and removed: the M02 (firmware 1.0.6) never answers them, so it only added 1 s per job.
+- Retries cover the IOReturn `0xE00002D6` timeout an idle printer returns on the first connection.
+- Releases are cut by release-please from conventional commits on `main` (`version.txt` holds the version), then signed with Developer ID, notarized and published with a Homebrew cask. They replace the per-commit "Main build" releases.
+- Hardware check on the Studio (Mr.in_M02, firmware 1.0.6): client-mode and direct-mode labels printed with `printComplete` confirmed. Found and fixed: closing only the RFCOMM channel left the baseband link owned by the service, so `--direct` failed with IOReturn 0xE00002BC until the service exited; `close()` now closes the link too.

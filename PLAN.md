@@ -44,18 +44,18 @@ Success Criteria
 - `swift run phomemo-printer fixtures/example-image.png` successfully prints via Bluetooth on macOS Sonoma.
 - Transport gracefully reports failures (no hanging processes).
 
-## Phase 2 – UX & Packaging
-**Goal:** Make the tool convenient for everyday use.
+## Phase 2 – Print Service & Packaging (done)
+**Goal:** Printing that works from background agents and services without per-caller Bluetooth permission.
 
-Deliverables
-- Preview option (export processed bitmap/PDF before printing).
-- Media presets (feed distance, density) configurable via CLI or config file.
-- Signed/universal binary build instructions (`swift build --configuration release`; optional Makefile).
-- Documentation on pairing, permissions, and troubleshooting.
+Delivered
+- `Phomemo Printer.app` (LSUIElement, `NSBluetoothAlwaysUsageDescription`, bundle ID `dev.niieani.phomemo-printer`) registering its bundled LaunchAgent via `SMAppService`.
+- Print service on a per-user Unix socket: JSON protocol, serial job queue, warm connection, idle-timeout retry, status-byte errors.
+- CLI subcommands with explicit client (default) and `--direct` modes, hard deadlines, `--json`, `--version`.
+- Tag-driven release workflow: Developer ID signing, notarization, stapling, GitHub release, Homebrew cask.
 
-Success Criteria
-- Usage documented in README with copy/paste commands.
-- Release artifact reproducibly builds from repo instructions.
+Open
+- Preview option (export processed bitmap before printing).
+- Media presets (feed distance, density).
 
 ## Phase 3 – Stretch Goals
 - Hook encoder into a CUPS filter for macOS `lp` compatibility.
