@@ -12,16 +12,16 @@ public struct LabelComposer: Sendable {
         self.printHeadWidth = printHeadWidth
     }
 
-    public func compose(_ content: LabelContent) throws(PrintFailure) -> LabelImageEncoder.Payload {
+    public func compose(_ content: LabelContent, settings: PrintSettings) throws(PrintFailure) -> LabelImageEncoder.Payload {
         switch content {
         case let .text(label):
-            return try composeText(label)
+            return try composeText(label, settings: settings)
         case let .image(label):
-            return try composeImage(label)
+            return try composeImage(label, settings: settings)
         }
     }
 
-    private func composeText(_ label: TextLabel) throws(PrintFailure) -> LabelImageEncoder.Payload {
+    private func composeText(_ label: TextLabel, settings: PrintSettings) throws(PrintFailure) -> LabelImageEncoder.Payload {
         guard label.margin >= 0, label.margin.isFinite else {
             throw PrintFailure(.invalidRequest, "Text margin must be zero or positive.")
         }
@@ -30,7 +30,7 @@ public struct LabelComposer: Sendable {
             horizontalMargin: CGFloat(label.margin),
             alignment: label.alignment
         )
-        let encoder = LabelImageEncoder(targetWidth: printHeadWidth)
+        let encoder = LabelImageEncoder(targetWidth: printHeadWidth, settings: settings)
         do {
             let rendered = try renderer.render(text: label.text)
             let oriented = try Self.orientRenderedTextForPrintHead(rendered)
@@ -42,8 +42,8 @@ public struct LabelComposer: Sendable {
         }
     }
 
-    private func composeImage(_ label: ImageLabel) throws(PrintFailure) -> LabelImageEncoder.Payload {
-        let encoder = LabelImageEncoder(targetWidth: printHeadWidth, zoomToFit: label.zoomToFit)
+    private func composeImage(_ label: ImageLabel, settings: PrintSettings) throws(PrintFailure) -> LabelImageEncoder.Payload {
+        let encoder = LabelImageEncoder(targetWidth: printHeadWidth, zoomToFit: label.zoomToFit, settings: settings)
         do {
             return try encoder.encodePayload(imageData: label.data)
         } catch LabelImageEncoder.Error.imageDecodeFailed {

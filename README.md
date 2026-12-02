@@ -45,6 +45,9 @@ Common options:
 - `--timeout seconds` sets the hard deadline for the whole command (default 90).
 - `--json` prints one JSON line in the same shape as the service protocol: `{"ok":true,"receipt":{…}}` or `{"ok":false,"error":{"code":"paper_out","message":"…"}}`.
 - `--zoom-to-fit` scales images narrower than the print head up to the full width.
+- `--darkness light|medium|dark` sets the print heat (default dark; the M02 showed no visible difference above it).
+- `--halftone dither|threshold`: dither (default) keeps tones in photos and illustrations; threshold makes every pixel pure black or white, for crisp text and line art.
+- `--feed mm` sets the blank paper fed after the label (default 9, which brings the label's end just past the tear edge; `0` feeds nothing). The tear edge sits 8 mm past the print head, so every label also starts about 8 mm after the previous tear.
 
 Exit codes: `0` success, `1` printer error (not found, connection, paper, cover, heat), `64` invalid request, `69` service not running, `75` deadline or Bluetooth not answering, `77` Bluetooth permission denied, `76` protocol mismatch, `70` internal error.
 

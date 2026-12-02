@@ -52,7 +52,7 @@ struct LabelImageEncoderTests {
         let expected = try Data(contentsOf: expectedURL)
 
         #expect(payload.pixelWidth == 384)
-        #expect(payload.pixelHeight == 2)
+        #expect(payload.pixelHeight == LabelImageEncoder.leadInRows + 2)
         #expect(payload.originalPixelHeight == 1)
         #expect(payload.data == expected)
     }
@@ -69,17 +69,17 @@ struct LabelImageEncoderTests {
         let zoomPayload = try zoomEncoder.encodePayload(imageAt: imageURL)
 
         #expect(defaultPayload.pixelWidth == 128)
-        #expect(defaultPayload.pixelHeight == 5)
+        #expect(defaultPayload.pixelHeight == LabelImageEncoder.leadInRows + 5)
         #expect(defaultPayload.originalPixelHeight == 4)
         #expect(zoomPayload.pixelWidth == 384)
-        #expect(zoomPayload.pixelHeight == 13)
+        #expect(zoomPayload.pixelHeight == LabelImageEncoder.leadInRows + 13)
         #expect(zoomPayload.originalPixelHeight == 12)
         #expect(zoomPayload.data.count > defaultPayload.data.count)
     }
 
     @Test("Composed text keeps ink near the left edge")
     func textEncodingMaintainsLeftEdge() throws {
-        let payload = try LabelComposer().compose(.text(TextLabel(text: "LEFT EDGE", alignment: .left, margin: 0)))
+        let payload = try LabelComposer().compose(.text(TextLabel(text: "LEFT EDGE", alignment: .left, margin: 0)), settings: PrintSettings(feed: PaperFeed(dots: 0)))
 
         let bytes = [UInt8](payload.data)
         let bytesPerLine = payload.pixelWidth / 8
@@ -149,7 +149,7 @@ struct LabelComposerTests {
         let rendered = try LabelTextRenderer(horizontalMargin: 10, alignment: .center).render(text: "Studio\ntest")
         let expected = try LabelImageEncoder().encodePayload(image: try makePrinterReady(rendered), autoRotate: false)
 
-        let composed = try LabelComposer().compose(.text(TextLabel(text: "Studio\ntest", alignment: .center, margin: 10)))
+        let composed = try LabelComposer().compose(.text(TextLabel(text: "Studio\ntest", alignment: .center, margin: 10)), settings: PrintSettings(feed: PaperFeed(dots: 0)))
 
         #expect(composed.data == expected.data)
     }
@@ -159,7 +159,7 @@ struct LabelComposerTests {
         let url = try #require(Bundle.module.url(forResource: "example-image", withExtension: "png"))
         let fromFile = try LabelImageEncoder().encodePayload(imageAt: url)
 
-        let composed = try LabelComposer().compose(.image(ImageLabel(data: try Data(contentsOf: url))))
+        let composed = try LabelComposer().compose(.image(ImageLabel(data: try Data(contentsOf: url))), settings: PrintSettings(feed: PaperFeed(dots: 0)))
 
         #expect(composed.data == fromFile.data)
     }
@@ -167,24 +167,93 @@ struct LabelComposerTests {
     @Test("Undecodable image data is an invalid request")
     func undecodableImage() {
         #expect(throws: PrintFailure.self) {
-            try LabelComposer().compose(.image(ImageLabel(data: Data("not an image".utf8))))
+            try LabelComposer().compose(.image(ImageLabel(data: Data("not an image".utf8))), settings: PrintSettings(feed: PaperFeed(dots: 0)))
         }
         do {
-            _ = try LabelComposer().compose(.image(ImageLabel(data: Data([0x00]))))
+            _ = try LabelComposer().compose(.image(ImageLabel(data: Data([0x00]))), settings: PrintSettings(feed: PaperFeed(dots: 0)))
         } catch {
             #expect(error.code == .invalidRequest)
         }
     }
 
+    @Test("Paper feed is blank raster rows after the content, not printer feed commands")
+    func feedIsBlankRows() throws {
+        let label = LabelContent.text(TextLabel(text: "Feed"))
+        let flush = try LabelComposer().compose(label, settings: PrintSettings(feed: PaperFeed(dots: 0)))
+        let fed = try LabelComposer().compose(label, settings: PrintSettings(feed: PaperFeed(dots: 40)))
+
+        #expect(fed.pixelHeight == flush.pixelHeight + 40)
+        let escD = Data([0x1b, 0x64])
+        #expect(fed.data.range(of: escD) == nil)
+        #expect(flush.data.range(of: escD) == nil)
+    }
+
+    @Test("Darkness is the 1F 11 02 level in the header", arguments: [
+        (PrintSettings.Darkness.light, UInt8(1)), (.medium, 2), (.dark, 4),
+    ])
+    func darknessHeader(darkness: PrintSettings.Darkness, level: UInt8) throws {
+        let payload = try LabelComposer().compose(.text(TextLabel(text: "D")), settings: PrintSettings(darkness: darkness))
+        #expect(Array(payload.data.prefix(9)) == [0x1b, 0x40, 0x1b, 0x61, 0x01, 0x1f, 0x11, 0x02, level])
+    }
+
+    @Test("Threshold halftone maps grey to solid black or white; dither scatters it")
+    func thresholdHalftone() throws {
+        func inkFraction(grey: UInt8, _ halftone: PrintSettings.Halftone) throws -> Double {
+            let png = try makeGreyPNG(width: 384, height: 16, value: grey)
+            let payload = try LabelComposer().compose(.image(ImageLabel(data: png)), settings: PrintSettings(feed: PaperFeed(dots: 0), halftone: halftone))
+            let bytesPerLine = 48
+            let raster = payload.data.dropFirst(9 + 8).dropFirst(bytesPerLine * LabelImageEncoder.leadInRows).prefix(bytesPerLine * 16)
+            let bits = raster.reduce(0) { $0 + $1.nonzeroBitCount }
+            return Double(bits) / Double(384 * 16)
+        }
+        #expect(try inkFraction(grey: 100, .threshold) == 1)
+        #expect(try inkFraction(grey: 160, .threshold) == 0)
+        let dithered = try inkFraction(grey: 100, .dither)
+        #expect(dithered > 0.3 && dithered < 0.9)
+    }
+
+    @Test("Every label starts with blank lead-in rows: the M02 prints its first row faintly")
+    func leadInRows() throws {
+        let payload = try LabelComposer().compose(.text(TextLabel(text: "f9")), settings: PrintSettings(feed: PaperFeed(dots: 0)))
+        let bytesPerLine = payload.pixelWidth / 8
+        let raster = payload.data.dropFirst(9 + 8)
+        let lead = raster.prefix(bytesPerLine * LabelImageEncoder.leadInRows)
+        #expect(LabelImageEncoder.leadInRows == 2)
+        #expect(lead.allSatisfy { $0 == 0 })
+        #expect(raster.dropFirst(bytesPerLine * LabelImageEncoder.leadInRows).prefix(bytesPerLine * 4).contains { $0 != 0 })
+    }
+
+    @Test("Paper feed converts from millimetres at 8 dots per mm and rejects nonsense")
+    func feedFromMillimetres() throws {
+        #expect(try PaperFeed(millimetres: 12.5).dots == 100)
+        #expect(throws: PrintFailure.self) { try PaperFeed(millimetres: -1) }
+        #expect(throws: PrintFailure.self) { try PaperFeed(millimetres: .nan) }
+        #expect(throws: PrintFailure.self) { try PaperFeed(millimetres: 500) }
+    }
+
     @Test("Whitespace-only text is an invalid request")
     func emptyText() {
         do {
-            _ = try LabelComposer().compose(.text(TextLabel(text: "  \n ")))
+            _ = try LabelComposer().compose(.text(TextLabel(text: "  \n ")), settings: PrintSettings(feed: PaperFeed(dots: 0)))
             Issue.record("Expected a failure")
         } catch {
             #expect(error.code == .invalidRequest)
         }
     }
+}
+
+private func makeGreyPNG(width: Int, height: Int, value: UInt8) throws -> Data {
+    let pixels = [UInt8](repeating: value, count: width * height)
+    let provider = try #require(CGDataProvider(data: Data(pixels) as CFData))
+    let image = try #require(CGImage(
+        width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
+        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+        provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+    let data = NSMutableData()
+    let destination = try #require(CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil))
+    CGImageDestinationAddImage(destination, image, nil)
+    #expect(CGImageDestinationFinalize(destination))
+    return data as Data
 }
 
 private func makeTemporaryLine(width: Int, height: Int) throws -> URL {

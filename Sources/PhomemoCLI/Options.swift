@@ -50,6 +50,29 @@ struct ContentOptions: ParsableArguments {
     }
 }
 
+extension PrintSettings.Darkness: ExpressibleByArgument {}
+extension PrintSettings.Halftone: ExpressibleByArgument {}
+
+/// How the label goes on paper.
+struct PrintSettingsOptions: ParsableArguments {
+    @Option(help: "Blank paper to feed after the label, in mm, so it clears the tear edge. 0 feeds nothing.")
+    var feed: Double = PaperFeed.tearOff.millimetres
+
+    @Option(help: "Print darkness: light, medium or dark.")
+    var darkness: PrintSettings.Darkness = .dark
+
+    @Option(help: "Grey handling: dither (photos, illustrations) or threshold (crisp text and line art).")
+    var halftone: PrintSettings.Halftone = .dither
+
+    func resolve() throws -> PrintSettings {
+        do throws(PrintFailure) {
+            return PrintSettings(feed: try PaperFeed(millimetres: feed), darkness: darkness, halftone: halftone)
+        } catch {
+            throw ValidationError(error.message)
+        }
+    }
+}
+
 /// Which paired printer to use.
 struct SelectionOptions: ParsableArguments {
     @Option(help: "Case-insensitive substring of the printer's Bluetooth name, e.g. M02.")

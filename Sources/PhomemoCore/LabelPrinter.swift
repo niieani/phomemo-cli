@@ -121,10 +121,11 @@ public extension LabelPrinter {
     /// The shared print path: compose the label, then send it.
     func printLabel(
         _ content: LabelContent,
+        settings: PrintSettings,
         to selector: PrinterSelector,
         composer: LabelComposer = LabelComposer()
     ) throws(PrintFailure) -> PrintReceipt {
-        try print(try composer.compose(content), to: selector)
+        try print(try composer.compose(content, settings: settings), to: selector)
     }
 
     func pairedPrinters(matching selector: PrinterSelector) throws(PrintFailure) -> [PrinterDescriptor] {

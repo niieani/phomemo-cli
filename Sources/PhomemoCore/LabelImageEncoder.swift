@@ -14,12 +14,18 @@ public struct LabelImageEncoder: Sendable {
 
     public let targetWidth: Int
     public let zoomToFit: Bool
+    /// Feed, darkness and halftone.
+    public let settings: PrintSettings
     private let maxBlockLines = 256
+    /// Blank rows before the content. The M02 prints a job's first row faintly or not at
+    /// all (measured on 2026-12-01), which shaved the tops off glyphs cropped to their ink.
+    public static let leadInRows = 2
 
-    public init(targetWidth: Int = 384, zoomToFit: Bool = false) {
+    public init(targetWidth: Int = 384, zoomToFit: Bool = false, settings: PrintSettings = PrintSettings(feed: PaperFeed(dots: 0))) {
         precondition(targetWidth % 8 == 0, "Target width must be a multiple of 8")
         self.targetWidth = targetWidth
         self.zoomToFit = zoomToFit
+        self.settings = settings
     }
 
     public struct Payload: Sendable {
@@ -122,8 +128,17 @@ public struct LabelImageEncoder: Sendable {
         let grayscale = try grayscaleBytes(from: scaledImage)
         let width = scaledImage.width
         let originalHeight = scaledImage.height
-        let dithered = floydSteinbergDither(grayscale, width: width, height: originalHeight)
-        let padded = appendTrailingBlankRow(to: dithered, width: width, height: originalHeight)
+        let dithered = switch settings.halftone {
+        case .dither: floydSteinbergDither(grayscale, width: width, height: originalHeight)
+        case .threshold: grayscale.map { $0 < 128 ? UInt8(0) : UInt8(255) }
+        }
+        let flushed = appendTrailingBlankRow(to: dithered, width: width, height: originalHeight)
+        let padded = (
+            pixels: Array(repeating: UInt8(255), count: width * Self.leadInRows)
+                + flushed.pixels
+                + repeatElement(UInt8(255), count: width * settings.feed.dots),
+            height: Self.leadInRows + flushed.height + settings.feed.dots
+        )
         let rasterBytes = packBits(from: padded.pixels, width: width, height: padded.height)
         let data = assembleEscPosPayload(from: rasterBytes, width: width, height: padded.height)
         let blocks = Int(ceil(Double(padded.height) / Double(maxBlockLines)))
@@ -311,7 +326,7 @@ public struct LabelImageEncoder: Sendable {
 
     private func assembleEscPosPayload(from rasterBytes: [UInt8], width: Int, height: Int) -> Data {
         var data = Data()
-        data.append(contentsOf: Self.header)
+        data.append(contentsOf: Self.header(darkness: settings.darkness))
 
         let bytesPerLine = width / 8
         var currentLine = 0
@@ -336,9 +351,10 @@ public struct LabelImageEncoder: Sendable {
         return data
     }
 
-    private static let header: [UInt8] = [
-        0x1b, 0x40, 0x1b, 0x61, 0x01, 0x1f, 0x11, 0x02, 0x04
-    ]
+    /// ESC @ (initialise), ESC a 1 (centre), then the darkness level.
+    private static func header(darkness: PrintSettings.Darkness) -> [UInt8] {
+        [0x1b, 0x40, 0x1b, 0x61, 0x01, 0x1f, 0x11, 0x02, darkness.level]
+    }
 
     private static func blockPrefix(bytesPerLine: Int) -> [UInt8] {
         let xL = UInt8(bytesPerLine & 0xff)
@@ -347,8 +363,6 @@ public struct LabelImageEncoder: Sendable {
     }
 
     private static let footer: [UInt8] = [
-        0x1b, 0x64, 0x02,
-        0x1b, 0x64, 0x02,
         0x1f, 0x11, 0x08,
         0x1f, 0x11, 0x0e,
         0x1f, 0x11, 0x07,
