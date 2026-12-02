@@ -51,10 +51,19 @@ final class RFCOMMConnection {
         delegate.takeBuffered()
     }
 
-    /// Pumps the current run loop until `done` returns true or `deadline` passes.
-    func pump(until deadline: Date, pollInterval: TimeInterval = 0.05, done: () -> Bool) {
-        while !done(), Date() < deadline {
-            RunLoop.current.run(mode: .default, before: min(deadline, Date(timeIntervalSinceNow: pollInterval)))
+    /// Pumps the current run loop, feeding received bytes into `monitor`, until `isDone(monitor)`,
+    /// the channel closes, or `deadline` passes.
+    func collectStatus(
+        into monitor: inout PrintStatusMonitor,
+        until deadline: Date,
+        isDone: (PrintStatusMonitor) -> Bool
+    ) {
+        while true {
+            monitor.consume(takeReceived())
+            if isDone(monitor) || !isOpen || Date() >= deadline {
+                return
+            }
+            RunLoop.current.run(mode: .default, before: min(deadline, Date(timeIntervalSinceNow: 0.05)))
         }
     }
 

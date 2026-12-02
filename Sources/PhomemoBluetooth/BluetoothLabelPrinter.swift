@@ -66,53 +66,23 @@ public final class BluetoothLabelPrinter: LabelPrinter {
         let printer = try selector.resolve(among: try pairedPrinters())
         let timing = PrintTiming(for: payload)
 
-        var (connection, reused) = try connection(to: printer)
-        var monitor = PrintStatusMonitor()
-        _ = connection.takeReceived() // discard leftovers, e.g. a late completion from the previous job
-
-        do {
-            try preflight(connection, monitor: &monitor)
-            do {
-                try connection.send(payload.data)
-            } catch let error where reused && error.bytesWritten == 0 {
-                // The warm channel died while idle; nothing reached the printer, so start over once.
-                configuration.log("Warm connection was stale (IOReturn \(describe(error.status))); reconnecting.")
-                dropConnection()
-                connection = try openWithRetry(to: printer)
-                reused = false
-                try connection.send(payload.data)
-            }
-        } catch let error as RFCOMMConnection.WriteError {
-            dropConnection()
-            throw PrintFailure(
-                .transferFailed,
-                "Writing to \(printer.name) failed after \(error.bytesWritten) of \(payload.data.count) bytes (IOReturn \(describe(error.status)))."
-            )
-        } catch let failure as PrintFailure {
-            dropConnection()
-            throw failure
-        } catch {
-            dropConnection()
-            throw PrintFailure.wrapping(error)
-        }
-
+        let connection = try transmit(payload, to: printer)
         let sentAt = Date()
+        var monitor = PrintStatusMonitor()
         configuration.log("Sent \(payload.data.count) bytes; waiting up to \(format(timing.completionTimeout)) for the printer to finish.")
-        connection.pump(until: sentAt.addingTimeInterval(timing.completionTimeout)) {
-            monitor.consume(connection.takeReceived())
-            return monitor.isComplete || monitor.fault != nil || !connection.isOpen
+        connection.collectStatus(into: &monitor, until: sentAt.addingTimeInterval(timing.completionTimeout)) { monitor in
+            monitor.isComplete || monitor.fault != nil
         }
         if let fault = monitor.fault {
             dropConnection()
+            connection.close()
             throw fault
         }
         // Closing the channel too early aborts the job, even after the printer answered.
-        connection.pump(until: sentAt.addingTimeInterval(timing.minimumHold)) {
-            monitor.consume(connection.takeReceived())
-            return !connection.isOpen
-        }
+        connection.collectStatus(into: &monitor, until: sentAt.addingTimeInterval(timing.minimumHold)) { _ in false }
         if let fault = monitor.fault {
             dropConnection()
+            connection.close()
             throw fault
         }
 
@@ -140,7 +110,7 @@ public final class BluetoothLabelPrinter: LabelPrinter {
 
     // MARK: - Connection management
 
-    private func connection(to printer: PrinterDescriptor) throws(PrintFailure) -> (RFCOMMConnection, reused: Bool) {
+    private func connection(to printer: PrinterDescriptor) throws(PrintFailure) -> (connection: RFCOMMConnection, reused: Bool) {
         if let warm, warm.printer == printer, warm.connection.isOpen {
             return (warm.connection, true)
         }
@@ -176,18 +146,61 @@ public final class BluetoothLabelPrinter: LabelPrinter {
         warm = nil
     }
 
-    /// Asks for paper, cover and temperature state; fails before printing on a known fault.
-    /// Printers that do not answer are not an error: the job's own status stream still reports faults.
-    private func preflight(_ connection: RFCOMMConnection, monitor: inout PrintStatusMonitor) throws {
-        let queries = PrinterStatusQuery.preflight.flatMap(\.command)
-        try connection.send(Data(queries))
-        var local = PrintStatusMonitor()
-        connection.pump(until: Date().addingTimeInterval(configuration.preflightTimeout)) {
-            local.consume(connection.takeReceived())
-            return local.fault != nil || Self.answeredAllPreflightQueries(local.events)
+    /// Gets a connection, runs the preflight and writes the payload.
+    ///
+    /// The preflight queries are the first bytes written, so they double as a liveness check: when they
+    /// fail on a warm channel that died while idle, nothing reached the printer and one reconnect is safe.
+    /// A failure while writing the label itself is never retried, so a label cannot print twice.
+    private func transmit(_ payload: LabelImageEncoder.Payload, to printer: PrinterDescriptor) throws(PrintFailure) -> RFCOMMConnection {
+        let acquired = try connection(to: printer)
+        var connection = acquired.connection
+        if let error = sendStatusQueries(over: connection) {
+            dropConnection()
+            connection.close()
+            guard acquired.reused else {
+                throw PrintFailure(.transferFailed, "Could not query \(printer.name) before printing (IOReturn \(describe(error.status))).")
+            }
+            configuration.log("Warm connection was stale (IOReturn \(describe(error.status))); reconnecting.")
+            connection = try openWithRetry(to: printer)
+            if let error = sendStatusQueries(over: connection) {
+                connection.close()
+                throw PrintFailure(.transferFailed, "Could not query \(printer.name) before printing (IOReturn \(describe(error.status))).")
+            }
         }
-        monitor.consume(local.rawBytes)
+        try preflight(connection)
+        do throws(RFCOMMConnection.WriteError) {
+            try connection.send(payload.data)
+        } catch {
+            dropConnection()
+            connection.close()
+            throw PrintFailure(
+                .transferFailed,
+                "Writing to \(printer.name) failed after \(error.bytesWritten) of \(payload.data.count) bytes (IOReturn \(describe(error.status)))."
+            )
+        }
+        return connection
+    }
+
+    private func sendStatusQueries(over connection: RFCOMMConnection) -> RFCOMMConnection.WriteError? {
+        _ = connection.takeReceived() // discard leftovers, e.g. a late completion from the previous job
+        do throws(RFCOMMConnection.WriteError) {
+            try connection.send(Data(PrinterStatusQuery.preflight.flatMap(\.command)))
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    /// Waits for answers to the paper/cover/temperature queries; fails before printing on a known fault.
+    /// Printers that do not answer are not an error: the job's own status stream still reports faults.
+    private func preflight(_ connection: RFCOMMConnection) throws(PrintFailure) {
+        var monitor = PrintStatusMonitor()
+        connection.collectStatus(into: &monitor, until: Date().addingTimeInterval(configuration.preflightTimeout)) { monitor in
+            monitor.fault != nil || Self.answeredAllPreflightQueries(monitor.events)
+        }
         if let fault = monitor.fault {
+            dropConnection()
+            connection.close()
             throw fault
         }
     }
