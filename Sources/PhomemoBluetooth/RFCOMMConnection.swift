@@ -11,11 +11,15 @@ final class RFCOMMConnection {
 
     private let channel: IOBluetoothRFCOMMChannel
     private let delegate: RFCOMMChannelDelegateProxy
+    /// Held from open to close: once the printer has closed the channel, the channel no
+    /// longer reports its device, and the baseband link under it would stay open.
+    private let device: IOBluetoothDevice
     private var closedLocally = false
 
-    init(channel: IOBluetoothRFCOMMChannel, delegate: RFCOMMChannelDelegateProxy) {
+    init(channel: IOBluetoothRFCOMMChannel, delegate: RFCOMMChannelDelegateProxy, device: IOBluetoothDevice) {
         self.channel = channel
         self.delegate = delegate
+        self.device = device
     }
 
     deinit {
@@ -72,9 +76,8 @@ final class RFCOMMConnection {
     func close() {
         guard !closedLocally else { return }
         closedLocally = true
-        let device = channel.getDevice()
         _ = channel.close()
-        _ = device?.closeConnection()
+        _ = device.closeConnection()
     }
 }
 
