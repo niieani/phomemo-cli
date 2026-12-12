@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/niieani/phomemo-cli/compare/v0.2.0...v0.2.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **release:** use symbol macOS minimum in Homebrew cask ([295c669](https://github.com/niieani/phomemo-cli/commit/295c669de92c259e186a4646da81d557ad7a9653))
+
 ## [0.2.0](https://github.com/niieani/phomemo-cli/compare/v0.1.0...v0.2.0) (2026-12-02)
 
 
