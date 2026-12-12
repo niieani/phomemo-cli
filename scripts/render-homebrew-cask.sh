@@ -43,7 +43,7 @@ cask "phomemo-printer" do
   desc "Print service and CLI for Phomemo M02 Bluetooth label printers"
   homepage "https://github.com/$repository"
 
-  depends_on macos: ">= :sequoia"
+  depends_on macos: :sequoia
 
   app "Phomemo Printer.app"
   binary "#{appdir}/Phomemo Printer.app/Contents/MacOS/phomemo-printer"
